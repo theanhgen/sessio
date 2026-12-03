@@ -15,7 +15,7 @@ type   newest 300 + pins: alias/title/project/prompt/branch…
 ^k     end idle >48h; confirm with ^k. Background: use clau…
 ? esc  this help · esc leaves ^f text search, otherwise qui…
 
-process    ◆ waiting  question or permission prompt; backgr…
+process    ◆ waiting  see reason here; notifications show c…
 … a taller window shows the rest · any key closes
 === 80x24 ===
 sessio — keys and marks · any key closes
@@ -34,14 +34,14 @@ type   newest 300 + pins: alias/title/project/prompt/branch/cwd/source/exact ref
 ^k     end idle >48h; confirm with ^k. Background: use claude agents
 ? esc  this help · esc leaves ^f text search, otherwise quits · ^c quits
 
-process    ◆ waiting  question or permission prompt; background: see the reason
+process    ◆ waiting  see reason here; notifications show counts only
            ◉ running  attached claude or background job (↵: claude agents)
            stale      running but idle for over 48h; ^k can end it
 transcript ● ○        written in last 5 min / 24 h · ✦ new reply since preview
-unfinished ▶          your prompt got no reply · its recap says your move ·
-                      Claude asked or proposed next (for 3 days) · uncommitted
-                      changes in its folder (git WIP, newest session there)
+unfinished ▶          no reply · recap says your move · uncommitted changes
+                      Claude asked or proposed next (for 3 days)
 agent      copilot/codex/agy agy: summary only, untitled → ⚙ · no live/^r/^t/^k
+Recorded model · host last pulled ≠ transcript age · missing? sessions doctor
 === 104x26 ===
 sessio — keys and marks · any key closes
 ↑ ↓    project/⚙ helpers · ← → session · sessions name <ref> "label" or --clear
@@ -59,14 +59,14 @@ type   newest 300 + pins: alias/title/project/prompt/branch/cwd/source/exact ref
 ^k     end idle >48h; confirm with ^k. Background: use claude agents
 ? esc  this help · esc leaves ^f text search, otherwise quits · ^c quits
 
-process    ◆ waiting  question or permission prompt; background: see the reason
+process    ◆ waiting  see reason here; notifications show counts only
            ◉ running  attached claude or background job (↵: claude agents)
            stale      running but idle for over 48h; ^k can end it
 transcript ● ○        written in last 5 min / 24 h · ✦ new reply since preview
-unfinished ▶          your prompt got no reply · its recap says your move ·
-                      Claude asked or proposed next (for 3 days) · uncommitted
-                      changes in its folder (git WIP, newest session there)
+unfinished ▶          no reply · recap says your move · uncommitted changes
+                      Claude asked or proposed next (for 3 days)
 agent      copilot/codex/agy agy: summary only, untitled → ⚙ · no live/^r/^t/^k
+Recorded model · host last pulled ≠ transcript age · missing? sessions doctor
 === 160x40 ===
 sessio — keys and marks · any key closes
 ↑ ↓    project/⚙ helpers · ← → session · sessions name <ref> "label" or --clear
@@ -84,14 +84,14 @@ type   newest 300 + pins: alias/title/project/prompt/branch/cwd/source/exact ref
 ^k     end idle >48h; confirm with ^k. Background: use claude agents
 ? esc  this help · esc leaves ^f text search, otherwise quits · ^c quits
 
-process    ◆ waiting  question or permission prompt; background: see the reason
+process    ◆ waiting  see reason here; notifications show counts only
            ◉ running  attached claude or background job (↵: claude agents)
            stale      running but idle for over 48h; ^k can end it
 transcript ● ○        written in last 5 min / 24 h · ✦ new reply since preview
-unfinished ▶          your prompt got no reply · its recap says your move ·
-                      Claude asked or proposed next (for 3 days) · uncommitted
-                      changes in its folder (git WIP, newest session there)
+unfinished ▶          no reply · recap says your move · uncommitted changes
+                      Claude asked or proposed next (for 3 days)
 agent      copilot/codex/agy agy: summary only, untitled → ⚙ · no live/^r/^t/^k
+Recorded model · host last pulled ≠ transcript age · missing? sessions doctor
 === 50x12 ===
 sessio — keys and marks · any key closes
 ↑ ↓    project/⚙ helpers · ← → session · sessions…

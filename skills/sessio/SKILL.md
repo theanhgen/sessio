@@ -22,6 +22,7 @@ Always pass `--json` and parse it. `ls` and `find` return at most 20 sessions un
 
 | Command | Use it for |
 |---|---|
+| `sessions doctor --json` | diagnose empty history or unavailable resume/search: effective roots, record counts, CLI availability, ripgrep, platform, Ghostty and saved pull stamps; local and read-only |
 | `sessions ls --json` | recent sessions across every project |
 | `sessions ls --here --json` | sessions of the project the current folder belongs to |
 | `sessions ls --repo --json` | work in this local Git repository, including sessions in other linked worktrees or their subfolders |
@@ -92,6 +93,9 @@ pulled paths aren't evidence of local repository membership.
   early title or the first prompt. `show` also sees renames between the two reads.
 - `alias`: a private sessio label, or `null`. The dashboard displays it first; JSON `title`
   stays native. Either name can be searched and aliases can repeat. Use `ref` for actions.
+- `model` is the recorded model when found, otherwise `null`; do not infer one from the source.
+  A pulled row's `host_pulled_at`, when present, is the host's last successful pull, not when
+  that individual transcript changed or was copied. Use `modified` for transcript age.
 - `new_reply`: the local transcript has new assistant text since the human last saw its
   dashboard preview (`✦`). `false` can also mean never previewed or a pulled copy. Reading
   `show` or `tail` does not clear it. It is not a completion, waiting or running signal.
@@ -237,7 +241,8 @@ the command for the user to run **on that host**. Actual resume, `reply`, `name`
 You never run a bare `sessions` yourself, but the user may ask about what it shows. While it is
 open, a running session that starts waiting on the user (`◆`, a permission prompt or a question)
 posts a macOS notification titled `sessio` (the terminal bell elsewhere) and shows in the
-dashboard's bottom row; `SESSIO_NOTIFY=0` turns that off. `sessions ls --waiting --json` is the
+dashboard's bottom row. Notifications count new waits only, without titles or questions;
+`SESSIO_NOTIFY=0` turns that off. `sessions ls --waiting --json` is the
 same list without the dashboard. Its keys are listed under `KEYS` in `sessions --help`, and `?`
 inside it explains every key and mark.
 

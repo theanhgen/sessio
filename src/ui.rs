@@ -947,6 +947,9 @@ impl App {
 
 /// A full read at the current mtime can refine the title from the list.
 fn apply_detail(it: &mut Item, d: Detail) {
+    if let Some(model) = &d.model {
+        it.model = Some(model.clone());
+    }
     if d.custom.is_some() || d.ai.is_some() {
         let t = d.custom.clone().or_else(|| d.ai.clone());
         if let Some(t) = t {
@@ -972,7 +975,23 @@ pub fn run() -> io::Result<()> {
             .map(|i| (i.key.as_str(), i.legacy_archive_id(), i.mtime)),
     );
     if items.is_empty() {
-        println!("No sessions found.");
+        if let Some(h) = discover::host() {
+            println!("No sessions in the copy from {h}. Refresh it with `sessions pull {h}`.");
+        } else {
+            println!("No readable sessions found. Checked:");
+            for (source, root) in crate::doctor::roots() {
+                if let Some(path) = root {
+                    println!(
+                        "  {}: {}",
+                        source.as_str(),
+                        sanitize(&path.to_string_lossy()).replace('\n', " ")
+                    );
+                }
+            }
+            println!(
+                "Run `sessions doctor` to check these stores, or start a session in your agent."
+            );
+        }
         return Ok(());
     }
     if !std::io::IsTerminal::is_terminal(&io::stdin()) || !std::io::IsTerminal::is_terminal(&io::stdout()) {
@@ -1162,25 +1181,9 @@ fn announce_waiting(app: &mut App, items: &[Item], live: &crate::live::LiveMap) 
     }
     let waits = notify::waits(items, live);
     let ids = notify::newly_waiting(&notify::waits(&app.items, &app.live), &waits);
-    if ids.is_empty() {
-        return;
-    }
-    let waiting: Vec<(String, String)> = ids
-        .iter()
-        .map(|id| {
-            let title = items
-                .iter()
-                .find(|it| it.source == Source::Claude && &it.id == id)
-                .map(|it| sanitize(it.display_name()))
-                .unwrap_or_else(|| id.chars().take(8).collect());
-            let why = sanitize(waits[id.as_str()].0);
-            (title, why)
-        })
-        .collect();
-    if let Some(msg) = notify::message(&waiting) {
-        // One session named: a click on the notification brings its window forward.
+    if let Some(msg) = notify::message(ids.len()) {
         let tty = match ids.as_slice() {
-            [id] => waits[id.as_str()].1,
+            [id] => waits[id.as_str()],
             _ => None,
         };
         notify::post(&msg, tty);
@@ -1208,6 +1211,7 @@ fn absorb_items(app: &mut App, new_items: Vec<Item>) {
             let stale = *stamp != detail_stamp(it);
             if stale {
                 d.read_through = None;
+                d.model = None;
             }
             if it.tail_named && stale {
                 // Keep the preview, but not its title: the fresh list may have seen a rename.
@@ -2435,13 +2439,18 @@ fn empty_state(app: &App, state: &QueryState) -> (String, Vec<String>) {
     let tab = sanitize(app.tabs.get(app.p_idx).map_or(ALL_TAB, String::as_str));
     let cap = crate::discover::CAP;
     match state {
+        QueryState::NoSessions if discover::host().is_some() => (
+            "no sessions in this pulled copy".into(),
+            vec![format!(
+                "Refresh with `sessions pull {}`.",
+                discover::host().unwrap()
+            )],
+        ),
         QueryState::NoSessions => (
             "no sessions yet".into(),
             vec![
-                "Reads ~/.claude/projects, ~/.copilot/session-state and ~/.codex/sessions.".into(),
-                "Antigravity summaries: ~/.gemini/antigravity-cli.".into(),
-                "Start claude, copilot, codex or agy in a folder; it shows up here within 2s."
-                    .into(),
+                "Run `sessions doctor` to check the history roots and agent commands.".into(),
+                "Start a session with claude, copilot, codex or agy, then send a prompt.".into(),
             ],
         ),
         QueryState::Browse => ("no sessions here".into(), vec!["↑↓ picks another project".into()]),
@@ -2564,15 +2573,18 @@ fn first_words(s: &str, n: usize) -> String {
 /// its two words ends in `…`. The `copilot` tag is a mark of its own, not one of the words.
 fn tab_label(it: &Item, active: bool) -> String {
     let name = sanitize(it.display_name());
-    if active {
-        return name;
-    }
-    let short = first_words(&name, 2);
-    if name.split_whitespace().nth(2).is_some() {
-        format!("{short}…")
+    let mut label = if active {
+        name
+    } else if name.split_whitespace().nth(2).is_some() {
+        format!("{}…", first_words(&name, 2))
     } else {
-        short
+        first_words(&name, 2)
+    };
+    if let Some(model) = &it.model {
+        label.push_str(" · ");
+        label.push_str(model);
     }
+    label
 }
 
 /// The status glyphs a tab carries in front of its title: the recency dot and the pick-up mark.
@@ -2830,9 +2842,16 @@ fn preview(
         None => String::new(),
     };
     let location = format!(
-        "{}{}{prompts}",
+        "{}{}{prompts}{}",
         sanitize(&it.project),
-        it.branch.as_deref().map(|b| format!(" · {}", sanitize(b))).unwrap_or_default(),
+        it.branch
+            .as_deref()
+            .map(|b| format!(" · {}", sanitize(b)))
+            .unwrap_or_default(),
+        it.model
+            .as_ref()
+            .map(|m| format!(" · {m}"))
+            .unwrap_or_default(),
     );
     parts.push(Part { id: "location", shed: Some(5), lines: vec![fact(Span::styled(location, dim()))] });
     if let Some(d) = &app.deep {
@@ -3274,6 +3293,9 @@ fn state_segments(app: &App, it: &Item, now: i64) -> Vec<StateSeg> {
             .into(),
             dim(),
         ));
+        if let Some(label) = host_pull_label(it) {
+            v.push((label, dim()));
+        }
         return v;
     };
     if live.needs_you() {
@@ -3656,7 +3678,7 @@ fn help_lines(cols: usize, rows: usize) -> Vec<Line<'static>> {
         group(
             "process",
             Span::styled("◆ waiting", theme::attention().add_modifier(Modifier::BOLD)),
-            "question or permission prompt; background: see the reason",
+            "see reason here; notifications show counts only",
         ),
         group(
             "",
@@ -3678,23 +3700,19 @@ fn help_lines(cols: usize, rows: usize) -> Vec<Line<'static>> {
         group(
             "unfinished",
             Span::styled("▶", theme::attention()),
-            "your prompt got no reply · its recap says your move ·",
+            "no reply · recap says your move · uncommitted changes",
         ),
         group(
             "",
             Span::raw(""),
-            "Claude asked or proposed next (for 3 days) · uncommitted",
-        ),
-        group(
-            "",
-            Span::raw(""),
-            "changes in its folder (git WIP, newest session there)",
+            "Claude asked or proposed next (for 3 days)",
         ),
         group(
             "agent",
             Span::styled("copilot/codex/agy ", theme::agent_tag()),
             "agy: summary only, untitled → ⚙ · no live/^r/^t/^k",
         ),
+        Line::from("Recorded model · host last pulled ≠ transcript age · missing? sessions doctor"),
     ]);
     if v.len() > rows && rows > 0 {
         v.truncate(rows - 1);
@@ -3706,8 +3724,18 @@ fn help_lines(cols: usize, rows: usize) -> Vec<Line<'static>> {
 
 // ---------- formatting helpers ----------
 
+pub fn host_pull_label(it: &Item) -> Option<String> {
+    match it.host_pulled_at {
+        Some(ms) if model::now_ms().saturating_sub(ms) < 60_000 => {
+            Some("host last pulled just now".into())
+        }
+        Some(ms) => Some(format!("host last pulled {} ago", ago(ms))),
+        None => discover::host().map(|_| "host last pull unknown".into()),
+    }
+}
+
 pub fn ago(ms: i64) -> String {
-    let s = (model::now_ms() - ms) as f64 / 1000.0;
+    let s = model::now_ms().saturating_sub(ms) as f64 / 1000.0;
     if s < 3600.0 {
         format!("{}m", ((s / 60.0).round() as i64).max(1))
     } else if s < 86400.0 {
@@ -4246,6 +4274,8 @@ mod tests {
         let item = |n: usize, project: &str| Item {
             background: None,
             id: format!("id{n}"),
+            model: None,
+            host_pulled_at: None,
             key: format!("key{n}"),
             file: PathBuf::from("/dev/null"),
             mtime: model::now_ms() - (n as i64 * 60_000),
@@ -4730,7 +4760,7 @@ mod tests {
             crate::notify::newly_waiting(&prev, &now),
             std::slice::from_ref(&items[0].id)
         );
-        assert_eq!(now[items[0].id.as_str()], ("Which sample?", None));
+        assert_eq!(now[items[0].id.as_str()], None);
         assert!(crate::notify::newly_waiting(&now, &now).is_empty());
     }
 
@@ -6601,6 +6631,8 @@ pub mod demo {
         });
         Item {
             id: format!("demo-{n}"),
+            model: (f.source == Source::Copilot).then(|| "sample-model".into()),
+            host_pulled_at: None,
             background: None,
             key: format!("demo-{n}"),
             file: std::path::PathBuf::new(),

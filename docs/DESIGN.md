@@ -169,6 +169,15 @@ the row after it. State the observed process, job, or transcript age. Only a pro
 and tty. With no job or attached process, local Claude says `not running`. Copilot, Codex, agy and
 pulled `--host` rows say `status unknown`: there is no live detector for them.
 
+The model label names a recorded model, not the agent that resumes the row. Use Claude's
+main assistant `message.model`, Copilot's `selectedModel`, `newModel` or main assistant
+`data.model`, and Codex's `turn_context.payload.model`. Prefer the last valid observation in
+the list's tail to its head; the selected session's full read can refine it. Omit the label
+when unknown (JSON `model: null`), including for agy's summary catalog. Do not guess from a
+provider or count subagent responses. The pulled-row label `host last pulled 2d ago` and
+`host_pulled_at` describe the host marker, never the age of an individual copy. A missing
+marker leaves the time unknown. Transcript age and live state remain separate.
+
 **Background jobs:** read local `jobs/*/state.json` under the Claude config directory. Cache the
 parse by path and mtime; recheck freshness and transcript identity every refresh. Join `sessionId`
 to a Claude transcript, falling back to `resumeSessionId` if the primary transcript is absent.
@@ -180,6 +189,10 @@ with `needs` or `reason not reported`, `running` means `◉`, and `failed` means
 the tab, count, notification and CLI filters. Job notifications have no tty to focus. The JSON
 `background` field is separate from the existing PID-bearing `running` field. No agent command
 is run to observe a job; `SESSIO_AGENTS=0` disables this read.
+
+Announce a new wait once, never on startup or just because its question changed. Simultaneous
+transitions share a count-only notification. No title, alias, prompt or waiting reason goes
+to the notification backend; a single attached session may still supply a tty for a click.
 
 - The parts are joined by ` · ` and **wrap between parts**, continuation rows indented two
   columns, so a narrow window keeps the pid and tty (the route to the running window) instead of
@@ -484,7 +497,7 @@ loading: the local filesystem cannot establish a pulled row's repository.
 
 | State | Query row | Session strip (empty list) | Advice under it |
 |---|---|---|---|
-| No sessions at all | `type to filter` | `no sessions yet` | where sessio reads from; start `claude`, `copilot`, `codex` or `agy` |
+| No sessions at all | `type to filter` | `no sessions yet` | `sessions doctor` checks the effective stores; start an agent and send a prompt |
 | Empty tab, no query | `type to filter` | `no sessions here` | `↑↓` picks another project |
 | Filter, literal | `filter · N matches` | — | — |
 | Filter, fuzzy fallback | `filter · N fuzzy matches · none exact` (dim) | — | — |
@@ -497,6 +510,11 @@ loading: the local filesystem cannot establish a pulled row's repository.
 
 - A failure also flashes `✗ text search failed · <reason>`; missing ripgrep and `^f` on an empty
   query flash a warning and change no state. Ordinary filtering never depends on ripgrep.
+- A cold empty dashboard prints the effective roots before exiting. `sessions doctor [--json]`
+  checks supported file layouts (or catalog IDs), PATH executables, optional ripgrep, platform,
+  Ghostty and local pull stamps. A count is records, not proof of readable conversations.
+  An unavailable or unreadable store has no count. No transcript parsing, provider execution,
+  login check, network request or repair. A pulled empty state suggests refreshing that host instead.
 - While `^f` owns the list (running, failed or showing results) the key bar's `esc quit` reads
   `esc back-to-filter`, and the 🔍 takes the attention colour.
 - **Stale results never land.** Every query edit, `^f` and `esc` bumps `search_gen`; a result is

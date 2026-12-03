@@ -2,9 +2,9 @@
  projects  │ type · ? help · esc quit
  ⌂ everyt… │ 🔍 ▏  type to filter
            │   no sessions yet
-           │   Reads ~/.claude/projects, ~/.copilot/session…
-           │   Antigravity summaries: ~/.gemini/antigravity…
-           │   Start claude, copilot, codex or agy in a fol…
+           │   Run `sessions doctor` to check the history r…
+           │   Start a session with claude, copilot, codex…
+           │
            │
            │
            │
@@ -21,9 +21,9 @@
  projects  │ type · ^f search-in-text · ? help · esc quit · live
  ⌂ everyt… │ 🔍 ▏  type to filter
            │   no sessions yet
-           │   Reads ~/.claude/projects, ~/.copilot/session-state and ~/.codex/…
-           │   Antigravity summaries: ~/.gemini/antigravity-cli.
-           │   Start claude, copilot, codex or agy in a folder; it shows up her…
+           │   Run `sessions doctor` to check the history roots and agent comma…
+           │   Start a session with claude, copilot, codex or agy, then send a…
+           │
            │
            │
            │
@@ -46,9 +46,9 @@
  ↑↓ projects 24h all  │ type · ^f search-in-text · ? help · esc quit · live
  ⌂ everything  ·   0  │ 🔍 ▏  type to filter
                       │   no sessions yet
-                      │   Reads ~/.claude/projects, ~/.copilot/session-state and ~/.codex/sessions.
-                      │   Antigravity summaries: ~/.gemini/antigravity-cli.
-                      │   Start claude, copilot, codex or agy in a folder; it shows up here within 2s.
+                      │   Run `sessions doctor` to check the history roots and agent commands.
+                      │   Start a session with claude, copilot, codex or agy, then send a prompt.
+                      │
                       │
                       │
                       │
@@ -73,9 +73,9 @@
  ↑↓ projects  24h all  │ type · ^f search-in-text · ? help · esc quit · live
  ⌂ everything   ·   0  │ 🔍 ▏  type to filter
                        │   no sessions yet
-                       │   Reads ~/.claude/projects, ~/.copilot/session-state and ~/.codex/sessions.
-                       │   Antigravity summaries: ~/.gemini/antigravity-cli.
-                       │   Start claude, copilot, codex or agy in a folder; it shows up here within 2s.
+                       │   Run `sessions doctor` to check the history roots and agent commands.
+                       │   Start a session with claude, copilot, codex or agy, then send a prompt.
+                       │
                        │
                        │
                        │
@@ -114,9 +114,9 @@
  projects  │ type · ? help · esc quit
  ⌂ everyt… │ 🔍 ▏  type to filter
            │   no sessions yet
-           │   Reads ~/.claude/projects, ~/.copil…
-           │   Antigravity summaries: ~/.gemini/a…
-           │   Start claude, copilot, codex or ag…
+           │   Run `sessions doctor` to check the…
+           │   Start a session with claude, copil…
+           │
            │
            │
            │

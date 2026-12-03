@@ -11,9 +11,6 @@ use crate::live::LiveMap;
 use crate::model::Item;
 use std::collections::HashMap;
 
-/// Longest session title a notification carries, in characters.
-pub const TITLE_MAX: usize = 60;
-
 /// Sessions waiting on you in `now` that were not waiting in `prev`: either not running at all
 /// then, or running with some other status. Sorted, so a summary names them in a stable order.
 ///
@@ -29,27 +26,19 @@ pub fn newly_waiting(prev: &Waits, now: &Waits) -> Vec<String> {
     ids
 }
 
-/// Session -> (reason, optional terminal to focus). Keep registry waits outside the browse cap,
+/// Session -> optional terminal to focus. Keep registry waits outside the browse cap,
 /// but let a matched job speak for its own session, even when it no longer reports a wait.
-pub type Waits<'a> = HashMap<&'a str, (&'a str, Option<&'a str>)>;
+pub type Waits<'a> = HashMap<&'a str, Option<&'a str>>;
 
 pub fn waits<'a>(items: &'a [Item], live: &'a LiveMap) -> Waits<'a> {
     let mut waits: Waits = live
         .iter()
         .filter(|(_, l)| l.needs_you())
-        .map(|(id, l)| {
-            (
-                id.as_str(),
-                (
-                    l.waiting_for.as_str(),
-                    (!l.tty.is_empty()).then_some(l.tty.as_str()),
-                ),
-            )
-        })
+        .map(|(id, l)| (id.as_str(), (!l.tty.is_empty()).then_some(l.tty.as_str())))
         .collect();
     for it in items.iter().filter(|it| it.background.is_some()) {
-        if let Some(reason) = it.waiting_for(live) {
-            waits.insert(&it.id, (reason, None));
+        if it.waiting_for(live).is_some() {
+            waits.insert(&it.id, None);
         } else {
             waits.remove(it.id.as_str());
         }
@@ -62,34 +51,13 @@ pub fn enabled() -> bool {
     std::env::var_os("SESSIO_NOTIFY").is_none_or(|v| v != "0")
 }
 
-/// The notification text for a tick in which `waiting` flipped to waiting, as `(title, reason)`
-/// pairs. One session is named; several in the same tick are one notification that counts them,
-/// rather than a stack of banners arriving together. `None` when nothing flipped.
-pub fn message(waiting: &[(String, String)]) -> Option<String> {
-    match waiting {
-        [] => None,
-        [(title, why)] => {
-            let mut m = format!("◆ {} is waiting on you", clip(title, TITLE_MAX));
-            let why = why.trim();
-            if !why.is_empty() {
-                m.push_str(" · ");
-                m.push_str(why);
-            }
-            Some(m)
-        }
-        many => Some(format!("◆ {} sessions are waiting on you", many.len())),
+/// Notifications can appear on a locked or shared screen. Only a count crosses that boundary.
+pub fn message(count: usize) -> Option<String> {
+    match count {
+        0 => None,
+        1 => Some("◆ 1 session is waiting on you".into()),
+        n => Some(format!("◆ {n} sessions are waiting on you")),
     }
-}
-
-/// `s` cut to at most `max` characters, with `…` marking the cut.
-fn clip(s: &str, max: usize) -> String {
-    let s = s.trim();
-    if s.chars().count() <= max {
-        return s.to_string();
-    }
-    let mut out: String = s.chars().take(max.saturating_sub(1)).collect();
-    out.push('…');
-    out
 }
 
 /// The shell command a click on a notification runs: bring forward the Ghostty terminal on `tty`,
@@ -109,12 +77,11 @@ pub fn focus_command(tty: &str) -> Option<String> {
 }
 
 /// Post `message` as a notification titled `sessio`, without waiting for it. `tty` is the terminal
-/// of the one session it names, if any: clicking the notification then brings that window forward.
+/// of a single newly waiting session, if any: clicking then brings that window forward.
 ///
 /// On macOS through [terminal-notifier](https://github.com/julienXX/terminal-notifier) when it is
 /// installed, the only route whose click can run something. Without it, through `osascript`, whose
-/// click only opens Script Editor; both strings are passed as arguments to the script rather than
-/// spliced into it, so a session title cannot close a string literal and run AppleScript of its own.
+/// click only opens Script Editor; both strings are passed as arguments to the script.
 /// The child is reaped on a thread of its own so the dashboard never stalls behind it. Anywhere else
 /// it rings the terminal bell.
 #[cfg(not(target_arch = "wasm32"))]
@@ -252,17 +219,12 @@ mod tests {
     }
 
     #[test]
-    fn one_session_is_named_and_says_why() {
-        let one = |t: &str, w: &str| message(&[(t.into(), w.into())]).unwrap();
-        assert_eq!(one("fix the login bug", ""), "◆ fix the login bug is waiting on you");
-        assert_eq!(
-            one("fix the login bug", "input needed"),
-            "◆ fix the login bug is waiting on you · input needed"
-        );
-        let long = "x".repeat(100);
-        let m = one(&long, "");
-        assert!(m.contains(&format!("{}…", "x".repeat(TITLE_MAX - 1))), "{m}");
-        assert!(!m.contains(&"x".repeat(TITLE_MAX)), "clipped to {TITLE_MAX}: {m}");
+    fn changing_the_question_does_not_notify_again() {
+        let mut now = map(&[("a", "waiting")]);
+        let before = now.clone();
+        now.get_mut("a").unwrap().waiting_for = "private follow-up".into();
+        assert!(newly_waiting(&before, &now).is_empty());
+        assert_eq!(message(1).unwrap(), "◆ 1 session is waiting on you");
     }
 
     #[test]
@@ -278,8 +240,7 @@ mod tests {
 
     #[test]
     fn several_are_one_summary() {
-        let two = [("a".into(), String::new()), ("b".into(), "input needed".into())];
-        assert_eq!(message(&two).unwrap(), "◆ 2 sessions are waiting on you");
-        assert_eq!(message(&[]), None);
+        assert_eq!(message(2).unwrap(), "◆ 2 sessions are waiting on you");
+        assert_eq!(message(0), None);
     }
 }

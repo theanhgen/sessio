@@ -417,7 +417,8 @@ The demo needs JavaScript. Everything else on this page does not.</noscript></pr
           <li>Job reports need a matching transcript, must be at most seven days old and cannot predate the transcript's last write. <code>SESSIO_AGENTS=0</code> disables them.</li>
           <li><b>Claude's recap</b>, the first and last prompt, then the latest reply as markdown — all of it, with <kbd>PgUp</kbd> <kbd>PgDn</kbd>.</li>
           <li><b>Token totals</b> per session: input, output, cache write and read. No prices.</li>
-          <li><b>A notification</b> when a running session starts waiting on you (macOS; a bell elsewhere; <code>SESSIO_NOTIFY=0</code> turns it off).</li>
+          <li><b>A private waiting notification</b> counts new waits once, without a title, prompt or question. Open ◆ waiting for the reason. On macOS you get a banner; elsewhere, a bell. <code>SESSIO_NOTIFY=0</code> turns it off.</li>
+          <li>Session rows show a recorded model when available. A pulled row says when its <b>host last pulled</b>, separately from when the transcript changed.</li>
         </ul>
       </div>
       <div class="card">
@@ -458,6 +459,7 @@ The demo needs JavaScript. Everything else on this page does not.</noscript></pr
 <span class="p">$ </span>sessions layout restore        <span class="c"># after a reboot</span></pre>
       <div>
         <ul class="plain">
+          <li><b><code>sessions doctor --json</code></b> shows where sessio looked for history, whether it found readable stores and which agent commands are on PATH. It reads no prompts and contacts no hosts.</li>
           <li><b>Session refs</b> look like <code>claude:&lt;id&gt;</code>, <code>copilot:&lt;id&gt;</code>, <code>codex:&lt;id&gt;</code> or <code>agy:&lt;id&gt;</code>. A unique prefix still works. Copy the abbreviation from <code>ls</code> or the full <code>ref</code> from JSON; for a pulled copy, pass its <code>--host</code> too.</li>
           <li><b>Private aliases.</b> <code>name</code> labels a local session without editing its transcript. Search by either name; JSON keeps the native <code>title</code> and adds <code>alias</code>. Use <code>sessions name &lt;ref&gt; --clear</code> to remove the label.</li>
           <li><b>Bookmarks.</b> Use <code>↑↓</code> to reach <b>★ pinned</b>, or run <code>ls --pinned</code>. Both include pinned helpers and sessions older than the newest 300. Archiving hides a bookmark; <code>sessions unpin &lt;ref&gt;</code> removes it. A pin never starts an agent or edits its transcript.</li>

@@ -72,7 +72,7 @@
 === 160x40 ===
  ↑↓ projects  24h all  │ ←→ session · type · ⇥ expand-reply · ↵ resume · ^r reply · ^g issues · ◆ 1 waiting on you · ? help · esc quit
  ⌂ everything   6   7  │ 🔍 ▏  type to filter
- ⏸ open         2   3  │ 4/7 ◆fix login…│●▶add rate…│◉refactor the…│○▶ship the release workflow│○dark mode…│○copilot triage flaky…│▶write onboarding…│
+ ⏸ open         2   3  │ 4/7 ◆fix login…│●▶add rate…│◉refactor the…│○▶ship the release workflow│○dark mode…│○copilot triage flaky… · sample-model│ +1›
  ◆ waiting      1   1  │ ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │ ship the release workflow
  web-app        2   2  │    ○ recently updated · 3h ago · not running   cli-tool · feat/limiter · 31 prompts

@@ -18,6 +18,8 @@ pub(crate) fn catalog_path() -> Option<std::path::PathBuf> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+pub(crate) use native::record_count;
+#[cfg(not(target_arch = "wasm32"))]
 pub use native::scan;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -50,7 +52,7 @@ mod native {
         })
     }
 
-    fn read(path: &Path, catalog: &Path, immutable: bool) -> rusqlite::Result<Vec<Row>> {
+    fn open(path: &Path, immutable: bool) -> rusqlite::Result<Connection> {
         const URI_PATH: &AsciiSet = &CONTROLS.add(b'%').add(b'?').add(b'#');
         let escaped = percent_encode(path.as_os_str().as_encoded_bytes(), URI_PATH);
         let uri = format!("file:{escaped}?mode=ro&immutable={}", u8::from(immutable));
@@ -59,6 +61,10 @@ mod native {
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
         )?;
         conn.execute_batch("PRAGMA query_only=ON; PRAGMA trusted_schema=OFF;")?;
+        Ok(conn)
+    }
+
+    fn read(conn: &Connection, catalog: &Path) -> rusqlite::Result<Vec<Row>> {
         let mut stmt = conn.prepare(
             "SELECT conversation_id, title, preview, workspace_uris,
                     CAST(round(unixepoch(last_modified_time, 'subsec') * 1000) AS INTEGER)
@@ -139,12 +145,49 @@ mod native {
         Some(Snapshot { main, wal })
     }
 
+    fn query<T>(
+        db: &Path,
+        before: &Snapshot,
+        select: impl FnOnce(&Connection) -> rusqlite::Result<T>,
+    ) -> Option<T> {
+        let wal = db.with_extension("db-wal");
+        let result = if before.wal.is_some() {
+            let tmp = tempfile::Builder::new()
+                .permissions(fs::Permissions::from_mode(0o700))
+                .tempdir()
+                .ok()?;
+            let copy = tmp.path().join(DATABASE);
+            fs::copy(db, &copy).ok()?;
+            fs::copy(&wal, copy.with_extension("db-wal")).ok()?;
+            select(&open(&copy, false).ok()?).ok()?
+        } else {
+            select(&open(db, true).ok()?).ok()?
+        };
+        (snapshot(db, &wal).as_ref() == Some(before)).then_some(result)
+    }
+
+    pub fn record_count(db: &Path) -> Option<usize> {
+        let before = snapshot(db, &db.with_extension("db-wal"))?;
+        query(db, &before, |conn| {
+            // Validate the columns used by the reader, without selecting any preview or title.
+            conn.prepare("SELECT conversation_id, title, preview, workspace_uris, last_modified_time FROM conversation_summaries LIMIT 0")?;
+            let mut stmt = conn.prepare("SELECT conversation_id FROM conversation_summaries")?;
+            let mut rows = stmt.query([])?;
+            let mut count = 0;
+            while let Some(row) = rows.next()? {
+                if row.get_ref(0)?.as_str().is_ok_and(valid_uuid) {
+                    count += 1;
+                }
+            }
+            Ok(count)
+        })
+    }
+
     pub fn scan() -> Vec<Row> {
         let Some(db) = super::catalog_path() else {
             return vec![];
         };
-        let wal = db.with_extension("db-wal");
-        let Some(before) = snapshot(&db, &wal) else {
+        let Some(before) = snapshot(&db, &db.with_extension("db-wal")) else {
             return vec![];
         };
         static CACHE: Mutex<Option<(PathBuf, Snapshot, Vec<Row>)>> = Mutex::new(None);
@@ -154,22 +197,8 @@ mod native {
                 return rows.clone();
             }
         }
-        let rows = if before.wal.is_some() {
-            (|| {
-                let tmp = tempfile::Builder::new()
-                    .permissions(fs::Permissions::from_mode(0o700))
-                    .tempdir()
-                    .ok()?;
-                let copy = tmp.path().join(DATABASE);
-                fs::copy(&db, &copy).ok()?;
-                fs::copy(&wal, copy.with_extension("db-wal")).ok()?;
-                read(&copy, &db, false).ok()
-            })()
-        } else {
-            read(&db, &db, true).ok()
-        };
-        match rows {
-            Some(rows) if snapshot(&db, &wal).as_ref() == Some(&before) => {
+        match query(&db, &before, |conn| read(conn, &db)) {
+            Some(rows) => {
                 *cache = Some((db, before, rows.clone()));
                 rows
             }

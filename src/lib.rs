@@ -9,6 +9,8 @@ pub mod codex;
 pub mod copilot;
 pub mod cta;
 pub mod discover;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod doctor;
 pub mod git;
 pub mod issues;
 pub mod jobs;

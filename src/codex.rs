@@ -202,6 +202,7 @@ fn events(reader: impl BufRead, mut visit: impl FnMut(&Value, u64) -> bool) -> b
         end += line.len() as u64;
         let text = crate::parse::line_str(&line);
         if !(text.contains("\"session_meta\"")
+            || text.contains("\"turn_context\"")
             || text.contains("\"message\"")
             || text.contains("\"token_count\""))
         {
@@ -228,7 +229,8 @@ fn read_head(file: &Path, origin_only: bool) -> Head {
     let mut h = Head::default();
     let mut have_origin = false;
     if let Ok(f) = File::open(file) {
-        events(BufReader::new(f), |o, _| {
+        let mut reader = BufReader::new(f);
+        events(&mut reader, |o, _| {
             if o["type"] == "session_meta" {
                 let p = &o["payload"];
                 h.cwd = p["cwd"]
@@ -247,6 +249,10 @@ fn read_head(file: &Path, origin_only: bool) -> Head {
                 if origin_only {
                     return false;
                 }
+            } else if o["type"] == "turn_context" {
+                if let Some(model) = crate::parse::model_label(&o["payload"]["model"]) {
+                    h.model = Some(model);
+                }
             } else if let Some(("user", text)) = visible(o) {
                 h.first = Some(text);
                 h.first_ts = o["timestamp"].as_str().map(str::to_owned);
@@ -254,6 +260,16 @@ fn read_head(file: &Path, origin_only: bool) -> Head {
             }
             true
         });
+        // Some rollouts record turn_context just after the first prompt. A later long
+        // tool result can push that record out of the tail; don't scan to EOF for it.
+        if !origin_only && h.first.is_some() && h.model.is_none() {
+            events(reader.take(TAIL_WINDOW), |o, _| {
+                if o["type"] == "turn_context" {
+                    h.model = crate::parse::model_label(&o["payload"]["model"]);
+                }
+                h.model.is_none()
+            });
+        }
     }
     h
 }
@@ -275,6 +291,10 @@ fn read_messages(reader: impl BufRead) -> Detail {
                 d.reply = Some(text);
                 d.reply_ts = ts();
                 d.read_through = Some(end);
+            }
+        } else if o["type"] == "turn_context" {
+            if let Some(model) = crate::parse::model_label(&o["payload"]["model"]) {
+                d.model = Some(model);
             }
         } else if o["type"] == "event_msg" && o["payload"]["type"] == "token_count" {
             let u = &o["payload"]["info"]["total_token_usage"];
@@ -320,6 +340,8 @@ pub fn tail(path: &Path) -> Tail {
     if start > 0 && reader.skip_until(b'\n').is_err() {
         return tail;
     }
-    tail.rollout = Some(Box::new(read_messages(reader)));
+    let d = read_messages(reader);
+    tail.model = d.model.clone();
+    tail.rollout = Some(Box::new(d));
     tail
 }

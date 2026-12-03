@@ -305,6 +305,19 @@ fn apply_workspace_title(ws: &Workspace, custom: &mut Option<String>, ai: &mut O
     }
 }
 
+fn model_event(o: &Value) -> Option<String> {
+    if !o["agentId"].is_null() || !o["data"]["parentToolCallId"].is_null() {
+        return None;
+    }
+    let key = match o["type"].as_str()? {
+        "session.start" => "selectedModel",
+        "session.model_change" => "newModel",
+        "assistant.message" => "model",
+        _ => return None,
+    };
+    crate::parse::model_label(&o["data"][key])
+}
+
 /// Light read for the list: the workspace file, then `events.jsonl` only up to the first prompt.
 pub fn head(events: &Path) -> Head {
     let ws = workspace(events);
@@ -323,8 +336,11 @@ pub fn head(events: &Path) -> Head {
             Ok(_) => {}
         }
         let line = line_str(&buf);
-        if is(&line, "session.start") && (h.cwd.is_none() || h.branch.is_none()) {
+        if is(&line, "session.start") || is(&line, "session.model_change") {
             if let Ok(o) = serde_json::from_str::<Value>(&line) {
+                if let Some(model) = model_event(&o) {
+                    h.model = Some(model);
+                }
                 if h.cwd.is_none() {
                     h.cwd = str_at(&o, &["data", "context", "cwd"]).and_then(valid_path);
                 }
@@ -375,6 +391,12 @@ pub fn tail(events: &Path) -> Tail {
                     t.recap_ts = ts(&o);
                 }
             }
+        } else if line.contains("\"newModel\"") || line.contains("\"model\"") {
+            if let Ok(o) = serde_json::from_str::<Value>(&line) {
+                if let Some(model) = model_event(&o) {
+                    t.model = Some(model);
+                }
+            }
         }
     }
     t
@@ -419,6 +441,9 @@ pub fn detail(events: &Path) -> Detail {
             }
         } else if line.contains("\"assistant.message\"") {
             if let Some(o) = parse() {
+                if let Some(model) = model_event(&o) {
+                    d.model = Some(model);
+                }
                 if let Some(text) = assistant_reply(&o) {
                     d.reply = Some(text);
                     d.read_through = Some(end);
@@ -439,9 +464,14 @@ pub fn detail(events: &Path) -> Detail {
                     d.summary_ts = ts(&o);
                 }
             }
-        } else if d.cwd.is_none() && is(&line, "session.start") {
+        } else if is(&line, "session.start") || is(&line, "session.model_change") {
             if let Some(o) = parse() {
-                d.cwd = str_at(&o, &["data", "context", "cwd"]).and_then(valid_path);
+                if let Some(model) = model_event(&o) {
+                    d.model = Some(model);
+                }
+                if d.cwd.is_none() {
+                    d.cwd = str_at(&o, &["data", "context", "cwd"]).and_then(valid_path);
+                }
                 if d.branch.is_none() {
                     d.branch = str_at(&o, &["data", "context", "branch"])
                         .filter(|b| !b.is_empty())

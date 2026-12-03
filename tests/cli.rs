@@ -578,6 +578,131 @@ fn codex_message(role: &str, block: &str, text: &str) -> Value {
 }
 
 #[test]
+fn models_come_from_native_main_session_records_only() {
+    let f = Fixture::new("models");
+    let cwd = f.work("alpha");
+    f.transcript(
+        A,
+        &cwd,
+        1,
+        &[
+            user("which model?", &cwd, "2026-01-01T10:00:00Z"),
+            json!({"type":"assistant","message":{"model":"sample-claude","content":[]}}),
+            json!({"type":"assistant","message":{"model":"<synthetic>"}}),
+            json!({"type":"assistant","isSidechain":true,"message":{"model":"child"}}),
+        ],
+    );
+    f.copilot(
+        D,
+        "branch: main\n",
+        1,
+        &[
+            cp_event("session.start", json!({"selectedModel":"initial"}), ""),
+            cp_event("user.message", json!({"content":"sample"}), ""),
+            cp_event(
+                "assistant.message",
+                json!({"content":"done","model":"old"}),
+                "",
+            ),
+            cp_event(
+                "session.model_change",
+                json!({"newModel":"sample-copilot"}),
+                "",
+            ),
+            cp_event(
+                "assistant.message",
+                json!({"parentToolCallId":"tool","model":"child"}),
+                "",
+            ),
+        ],
+    );
+    rollout(
+        &f,
+        "01",
+        A,
+        &[
+            codex_message("user", "input_text", "sample"),
+            json!({"type":"turn_context","payload":{"model":"sample-codex"}}),
+            json!({"type":"session_meta","payload":{"model_provider":"not-a-model"}}),
+            json!({"type":"response_item","payload":{"type":"function_call_output","output":"x".repeat(75_000)}}),
+        ],
+    );
+    let list = f.json(&["ls", "--json"]);
+    for (source, id, model) in [
+        ("claude", A, "sample-claude"),
+        ("copilot", D, "sample-copilot"),
+        ("codex", A, "sample-codex"),
+    ] {
+        let r = format!("{source}:{id}");
+        let row = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["ref"] == r)
+            .unwrap();
+        assert_eq!(row["model"], model);
+        assert_eq!(f.json(&["show", &r, "--json"])["model"], model);
+        assert!(f.ok(&["find", &r]).contains(model));
+    }
+    assert!(f.json(&["show", B, "--json"])["model"].is_null());
+}
+
+#[test]
+fn doctor_distinguishes_stores_from_executables_without_starting_them() {
+    let f = Fixture::new("doctor");
+    let path = f.fake_claude("touch doctor-ran-claude");
+    fs::create_dir_all(f.root.join("codex/sessions")).unwrap();
+    let db = f
+        .home()
+        .join(".gemini/antigravity-cli/conversation_summaries.db");
+    fs::create_dir_all(db.parent().unwrap()).unwrap();
+    fs::write(&db, "not a database").unwrap();
+    let run = f
+        .cmd(&["doctor", "--json"])
+        .env("PATH", path)
+        .output()
+        .unwrap();
+    assert!(run.status.success());
+    let v: Value = serde_json::from_slice(&run.stdout).unwrap();
+    let source = |name| {
+        v["sources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["source"] == name)
+            .unwrap()
+    };
+    assert_eq!(source("claude")["cli_on_path"], true);
+    assert_eq!(source("claude")["records"], 3);
+    assert_eq!(source("codex")["status"], "empty");
+    assert_eq!(source("copilot")["status"], "missing");
+    assert_eq!(source("agy")["status"], "unreadable");
+    assert!(!f.root.join("doctor-ran-claude").exists());
+    assert!(!f.root.join("claude/.sessio").exists());
+    let human = f.ok(&["doctor"]);
+    assert!(human.contains("codex: empty") && !human.contains("please refactor"));
+    assert_eq!(f.run(&["doctor", "fix"]).status.code(), Some(2));
+}
+
+#[test]
+fn cold_empty_home_explains_where_to_look_without_changing_json() {
+    let f = Fixture::new("cold-empty");
+    let run = |args: &[&str]| {
+        f.cmd(args)
+            .env("CLAUDE_CONFIG_DIR", f.root.join("elsewhere"))
+            .output()
+            .unwrap()
+    };
+    let s = String::from_utf8(run(&[]).stdout).unwrap();
+    assert!(
+        s.contains("elsewhere/projects") && s.contains("sessions doctor"),
+        "{s}"
+    );
+    assert!(stderr(&run(&["ls"])).contains("sessions doctor"));
+    assert_eq!(run(&["ls", "--json"]).stdout, b"[]\n");
+}
+
+#[test]
 fn new_reply_uses_the_displayed_record_not_file_age_or_cli_reads() {
     use std::io::Write;
     let f = Fixture::new("new-reply");
@@ -1999,6 +2124,26 @@ fn a_pulled_ref_resolves_only_in_the_named_copy() {
     assert_eq!(copy["ref"], reference);
     assert_eq!(copy["host"], "sample-peer");
     assert_eq!(copy["first_prompt"], "copied sample");
+    assert!(f
+        .ok(&["ls", "--host", "sample-peer"])
+        .contains("host last pull unknown"));
+    let marker = projects.parent().unwrap().parent().unwrap().join(".sessio");
+    fs::create_dir_all(&marker).unwrap();
+    let then = chrono::Utc::now() - chrono::Duration::days(2);
+    fs::write(
+        marker.join("pulled.json"),
+        json!({"at":then.timestamp_millis(),"days":1}).to_string(),
+    )
+    .unwrap();
+    let listed = f.json(&["ls", "--host", "sample-peer", "--json"]);
+    assert_eq!(
+        listed[0]["host_pulled_at"],
+        then.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+    );
+    assert_ne!(listed[0]["host_pulled_at"], listed[0]["modified"]);
+    assert!(f
+        .ok(&["ls", "--host", "sample-peer"])
+        .contains("host last pulled 2d ago"));
     assert!(copy["running"].is_null());
     assert!(copy.get("background").is_none());
     let local = f.json(&["show", &reference, "--json"]);

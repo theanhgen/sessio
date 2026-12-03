@@ -1,12 +1,12 @@
 === 60x18 ===
  projects  │ ↵ resume · ◆ 1 waiting on you · ? help
  ⌂ everyt… │ 🔍 ▏  type to filter
- ⏸ open    │ 6/7 ‹5 ○copilot triage flaky CI job│ +1›
+ ⏸ open    │ 6/7 ‹5 ○copilot triage flaky CI job…│ +1›
  ◆ waiting │ ───────────────────────────────────────────────
  ╌╌╌╌╌╌╌╌  │ copilot triage flaky CI job
  web-app   │    ○ recently updated · 23h ago
  api       │      status unknown
- cli-tool  │    cli-tool · feat/limiter · 6 prompts
+ cli-tool  │    cli-tool · feat/limiter · 6 prompts · sampl…
  docs      │    34K file · auto-named
  ╌╌╌╌╌╌╌╌  │ recap: The flake is a timing test racing the
  🗄️ archi… │ runner's clock.
@@ -20,11 +20,11 @@
 === 80x24 ===
  projects  │ ←→ session · ↵ resume · ◆ 1 waiting on you · ? help · esc quit
  ⌂ everyt… │ 🔍 ▏  type to filter
- ⏸ open    │ 6/7 ‹5 ○copilot triage flaky CI job│▶write onboarding…│
+ ⏸ open    │ 6/7 ‹5 ○copilot triage flaky CI job · sample-model│ +1›
  ◆ waiting │ ───────────────────────────────────────────────────────────────────
  ╌╌╌╌╌╌╌╌  │ copilot triage flaky CI job
  web-app   │    ○ recently updated · 23h ago · status unknown
- api       │    cli-tool · feat/limiter · 6 prompts
+ api       │    cli-tool · feat/limiter · 6 prompts · sample-model
  cli-tool  │    34K file · auto-named
  docs      │ recap: The flake is a timing test racing the runner's clock.
  ╌╌╌╌╌╌╌╌  │ first: why does the macOS test job fail one run in five?
@@ -45,11 +45,11 @@
 === 104x26 ===
  ↑↓ projects 24h all  │ ←→ session · ↵ resume · ◆ 1 waiting on you · ? help · esc quit
  ⌂ everything  6   7  │ 🔍 ▏  type to filter
- ⏸ open        2   3  │ 6/7 ‹4 ○dark mode…│○copilot triage flaky CI job│▶write onboarding…│
+ ⏸ open        2   3  │ 6/7 ‹5 ○copilot triage flaky CI job · sample-model│▶write onboarding…│
  ◆ waiting     1   1  │ ────────────────────────────────────────────────────────────────────────────────
  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │ copilot triage flaky CI job
  web-app       2   2  │    ○ recently updated · 23h ago · status unknown
- api           2   2  │    cli-tool · feat/limiter · 6 prompts
+ api           2   2  │    cli-tool · feat/limiter · 6 prompts · sample-model
  cli-tool      2   2  │    34K file · auto-named
  docs          ·   1  │      recap  The flake is a timing test racing the runner's clock.
  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │      first  why does the macOS test job fail one run in five?
@@ -72,10 +72,10 @@
 === 160x40 ===
  ↑↓ projects  24h all  │ ←→ session · type · ⇥ expand-reply · ↵ resume · ^g issues · ◆ 1 waiting on you · ? help · esc quit
  ⌂ everything   6   7  │ 🔍 ▏  type to filter
- ⏸ open         2   3  │ 6/7 ◆fix login…│●▶add rate…│◉refactor the…│○▶ship the…│○dark mode…│○copilot triage flaky CI job│▶write onboarding…│
+ ⏸ open         2   3  │ 6/7 ◆fix login…│●▶add rate…│◉refactor the…│○▶ship the…│○dark mode…│○copilot triage flaky CI job · sample-model│▶write onboarding…│
  ◆ waiting      1   1  │ ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │ copilot triage flaky CI job
- web-app        2   2  │    ○ recently updated · 23h ago · status unknown   cli-tool · feat/limiter · 6 prompts
+ web-app        2   2  │    ○ recently updated · 23h ago · status unknown   cli-tool · feat/limiter · 6 prompts · sample-model
  api            2   2  │    34K file · auto-named
  cli-tool       2   2  │      recap  The flake is a timing test racing the runner's clock.
  docs           ·   1  │      first  why does the macOS test job fail one run in five?

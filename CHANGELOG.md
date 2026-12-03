@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Session rows show recorded models when known and distinguish a host's last successful pull
+  from transcript age. `sessions doctor [--json]` explains local history and command availability;
+  empty lists suggest a next step. Waiting notifications now contain counts only, never prompts,
+  session titles or questions.
 - Browse Antigravity CLI conversations with `ls --source agy`, search their titles and previews
   with `find`, and resume with `agy --conversation <id>`. `show` displays the saved summary,
   even without a body file. These local, read-only rows add `summary_only: true` to JSON;

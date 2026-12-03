@@ -23,6 +23,7 @@ pub const COMMANDS: &[&str] = &[
     "show",
     "tail",
     "digest",
+    "doctor",
     "pull",
     "resume",
     "reply",
@@ -62,6 +63,8 @@ Running detection, reply, follow and kill are Claude-only.
 
 USAGE:
   sessions                          browse and resume (interactive)
+  sessions doctor [--json]          check local history roots, executables and pull stamps;
+                                    reads no prompts and starts no agents
   sessions ls [filters]             list sessions, newest first
   sessions find <text> [filters]    match alias, title, project, first prompt, branch,
                                     cwd or source; exact id/ref and alias rank first
@@ -132,6 +135,8 @@ FILTERS (ls, find):
 A <ref> is claude:<id>, copilot:<id>, codex:<id> or agy:<id>. A unique id or prefix also works.
 ls prints a safe abbreviation; JSON rows give the full ref. For a pulled row,
 pass its --host separately.
+Rows show the recorded model when known. Host last pulled is the age of the host
+snapshot, not the transcript. Waiting notifications show counts, never prompts.
 Marks: ◆ waiting on you · ◉ running · ▶ unfinished
        ✦ new reply since the local dashboard preview; CLI reads leave it marked.
 Fresh background jobs join their Claude transcripts (SESSIO_AGENTS=0 disables).
@@ -216,6 +221,7 @@ fn dispatch(cmd: &str, o: &Opts) -> Result<(), Fail> {
         "show" => show(o),
         "tail" => tail(o),
         "digest" => digest(o),
+        "doctor" => doctor(o),
         "pull" => pull_cmd(o),
         "resume" => resume_cmd(o),
         "reply" => reply(o),
@@ -286,7 +292,7 @@ fn flags_for(cmd: &str) -> Vec<&'static str> {
         "tail" => vec!["--limit", "--json", "--host"],
         "digest" => vec!["--since", "--project", "--here", "--limit", "--json", "--host"],
         "pull" => vec!["--days", "--json"],
-        "reply" | "kill" => vec!["--json"],
+        "reply" | "kill" | "doctor" => vec!["--json"],
         "name" => vec!["--clear"],
         "layout" => vec!["--json", "--auto"],
         "resume" => vec!["--force", "--print", "--check", "--host", "--json"],
@@ -691,7 +697,20 @@ fn list(o: &Opts, query: Option<&str>) -> Result<(), Fail> {
             serde_json::to_string(&rows).expect("plain data")
         ));
     } else if idx.is_empty() {
-        eprintln!("no matching sessions");
+        if let Some(h) = discover::host().filter(|_| w.items.is_empty()) {
+            eprintln!("no sessions in the copy from {h}; refresh it with `sessions pull {h}`");
+        } else if w.items.is_empty() {
+            eprintln!(
+                "no readable sessions found; run `sessions doctor` to check the history roots"
+            );
+        } else if o.running || o.waiting {
+            eprintln!("no matching sessions with observed Claude {}; other sources and pulled copies have no live detector",
+                if o.waiting { "waits" } else { "activity" });
+        } else if o.pinned {
+            eprintln!("no matching sessions; use `sessions pin <ref>` to bookmark a session");
+        } else {
+            eprintln!("no matching sessions; try `sessions ls --helpers` without other filters, or `sessions ls --archived`");
+        }
     } else {
         out(&rows_text(&w, &idx, term_width(), tree));
     }
@@ -748,13 +767,20 @@ fn rows_text<'a>(
     for (&i, label) in idx.iter().zip(&labels) {
         let it = &w.items[i];
         let line = format!(
-            "{} {}  {:>3}  {}  {}{}{}",
+            "{} {}  {:>3}  {}  {}{}{}{}{}",
             mark(w, it),
             w.catalog.short(it),
             ui::ago(it.mtime),
             pad(label, pw),
             if it.replies.new_reply() { "✦ " } else { "" },
             if it.is_helper() { "[helper] " } else { "" },
+            it.model
+                .as_ref()
+                .map(|m| format!("[{m}] "))
+                .unwrap_or_default(),
+            ui::host_pull_label(it)
+                .map(|s| format!("{s} · "))
+                .unwrap_or_default(),
             one_line(it.display_name())
         );
         s.push_str(&clip(&line, width));
@@ -790,7 +816,10 @@ fn show(o: &Opts) -> Result<(), Fail> {
 
     if o.json {
         let full = ShowJson {
-            session: session_json(&w, it, title),
+            session: SessionJson {
+                model: d.model.as_deref().or(it.model.as_deref()),
+                ..session_json(&w, it, title)
+            },
             prompts: (it.source != Source::Agy).then_some(d.count),
             last_prompt: d.last.as_deref(),
             recap: d.recap.as_deref(),
@@ -810,6 +839,12 @@ fn show(o: &Opts) -> Result<(), Fail> {
     field("ref", &it.reference());
     if let Some(host) = discover::host() {
         field("host", host);
+        if let Some(note) = ui::host_pull_label(it) {
+            field("snapshot", &note);
+        }
+    }
+    if let Some(model) = d.model.as_ref().or(it.model.as_ref()) {
+        field("model", model);
     }
     if it.source != Source::Claude {
         field("source", it.source.as_str());
@@ -967,6 +1002,54 @@ fn tail(o: &Opts) -> Result<(), Fail> {
 
 // ---------- --host / pull ----------
 
+fn doctor(o: &Opts) -> Result<(), Fail> {
+    if !o.args.is_empty() {
+        return Err(usage_err(
+            "doctor takes no arguments; use --json for a structured report",
+        ));
+    }
+    let report = sessio::doctor::report();
+    if o.json {
+        out(&format!(
+            "{}\n",
+            serde_json::to_string(&report).expect("plain data")
+        ));
+    } else {
+        let mut s = String::new();
+        for r in report.sources {
+            let path = one_line(&sanitize(r.root.as_deref().unwrap_or("(no absolute home)")));
+            let n = r
+                .records
+                .map(|n| format!(", {n} records"))
+                .unwrap_or_default();
+            let cli = if r.cli_on_path {
+                "on PATH"
+            } else {
+                "not on PATH (needed to resume)"
+            };
+            s.push_str(&format!(
+                "{}: {}{n} · {path} · CLI {cli}\n",
+                r.source, r.status
+            ));
+        }
+        let rg = if report.ripgrep {
+            "found"
+        } else {
+            "not found (needed for transcript text search)"
+        };
+        s.push_str(&format!(
+            "ripgrep: {rg}\nplatform: {} · Ghostty: {}\n",
+            report.platform, report.ghostty
+        ));
+        for p in report.pulled {
+            let when = p.at.map_or_else(|| "unknown".into(), ago_words);
+            s.push_str(&format!("@{}: host last pulled {when}\n", p.host));
+        }
+        out(&s);
+    }
+    Ok(())
+}
+
 /// Point this process at a pulled machine's copy. Refuses a host never pulled, rather than
 /// showing an empty list that reads as "nothing happened there".
 fn use_host(host: Option<&str>) -> Result<(), Fail> {
@@ -1030,7 +1113,11 @@ fn window_words(days: u32) -> String {
 /// `just now` under a minute, else `3h ago`. `ui::ago` never says less than a minute, which
 /// read wrong straight after a pull.
 fn ago_words(ms: i64) -> String {
-    if model::now_ms() - ms < 60_000 { "just now".into() } else { format!("{} ago", ui::ago(ms)) }
+    if model::now_ms().saturating_sub(ms) < 60_000 {
+        "just now".into()
+    } else {
+        format!("{} ago", ui::ago(ms))
+    }
 }
 
 fn pull_cmd(o: &Opts) -> Result<(), Fail> {
@@ -1803,6 +1890,9 @@ struct SessionJson<'a> {
     /// The machine it ran on, under `--host`; absent for this one.
     #[serde(skip_serializing_if = "Option::is_none")]
     host: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    host_pulled_at: Option<String>,
+    model: Option<&'a str>,
     /// Which agent wrote the session, and so which one resumes it.
     source: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1850,6 +1940,11 @@ fn session_json<'a>(w: &'a World, it: &'a Item, title: &'a str) -> SessionJson<'
         id: &it.id,
         r#ref: it.reference(),
         host: discover::host(),
+        host_pulled_at: it
+            .host_pulled_at
+            .and_then(chrono::DateTime::from_timestamp_millis)
+            .map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)),
+        model: it.model.as_deref(),
         source: it.source.as_str(),
         via: it.helper_via,
         helper: it.is_helper(),

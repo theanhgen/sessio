@@ -20,6 +20,7 @@ pub(crate) const TAIL_WINDOW: u64 = 65536;
 
 #[derive(Debug, Default, Clone)]
 pub struct Head {
+    pub model: Option<String>,
     pub helper_via: Option<&'static str>,
     pub first: Option<String>,
     pub first_ts: Option<String>,
@@ -59,6 +60,7 @@ impl OpenReason {
 
 #[derive(Debug, Default, Clone)]
 pub struct Tail {
+    pub model: Option<String>,
     /// Codex messages and usage from the bounded tail, until the full preview lands.
     pub rollout: Option<Box<Detail>>,
     pub custom: Option<String>,
@@ -70,6 +72,20 @@ pub struct Tail {
 
 fn str_field<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
     v.get(key).and_then(Value::as_str)
+}
+
+pub(crate) fn model_label(value: &Value) -> Option<String> {
+    let s = value.as_str()?.trim();
+    (!s.is_empty() && s != "<synthetic>" && s.len() <= 128 && !s.chars().any(char::is_control))
+        .then(|| s.to_owned())
+}
+
+fn claude_model(o: &Value) -> Option<String> {
+    if o["type"] == "assistant" && o["isMeta"] != true && o["isSidechain"] != true {
+        model_label(&o["message"]["model"])
+    } else {
+        None
+    }
 }
 
 fn assistant_reply(o: &Value) -> Option<String> {
@@ -142,6 +158,16 @@ pub fn head(path: &Path) -> Head {
         let line = line_str(&buf);
         n += 1;
 
+        if h.model.is_none()
+            && line.contains("\"type\":\"assistant\"")
+            && line.contains("\"model\"")
+        {
+            if let Ok(o) = serde_json::from_str::<Value>(&line) {
+                if let Some(model) = claude_model(&o) {
+                    h.model = Some(model);
+                }
+            }
+        }
         // NB: an else-if chain in the JS — a title line is never also checked for a prompt.
         if line.contains("-title\"") {
             if let Ok(o) = serde_json::from_str::<Value>(&line) {
@@ -250,8 +276,13 @@ pub fn tail(path: &Path) -> Tail {
                     }
                 }
             }
-        } else if line.contains("\"type\":\"assistant\"") && line.contains("\"type\":\"text\"") {
+        } else if line.contains("\"type\":\"assistant\"")
+            && (line.contains("\"model\"") || line.contains("\"type\":\"text\""))
+        {
             if let Ok(o) = serde_json::from_str::<Value>(&line) {
+                if let Some(model) = claude_model(&o) {
+                    t.model = Some(model);
+                }
                 if str_field(&o, "type") == Some("assistant") {
                     if let Some(blocks) = o
                         .get("message")
@@ -945,6 +976,7 @@ mod tests {
 /// reply carries no timestamp, where `tail()` keeps the previous value.
 #[derive(Debug, Default, Clone)]
 pub struct Detail {
+    pub model: Option<String>,
     /// End of the reply rendered from this snapshot. Zero means a successful read without
     /// a reply; an unreadable transcript has no cursor. Metadata alone never advances it.
     pub read_through: Option<u64>,
@@ -1015,8 +1047,13 @@ pub fn detail(path: &Path) -> Detail {
 
         // Parsed here when the line carries usage, and reused by the reply branch below.
         let mut assistant: Option<Value> = None;
-        if line.contains("\"type\":\"assistant\"") && line.contains("\"usage\"") {
+        if line.contains("\"type\":\"assistant\"")
+            && (line.contains("\"usage\"") || line.contains("\"model\""))
+        {
             if let Ok(o) = serde_json::from_str::<Value>(&line) {
+                if let Some(model) = claude_model(&o) {
+                    d.model = Some(model);
+                }
                 if str_field(&o, "type") == Some("assistant") {
                     let msg = o.get("message");
                     if let Some(u) = msg.and_then(|m| m.get("usage")).filter(|u| u.is_object()) {

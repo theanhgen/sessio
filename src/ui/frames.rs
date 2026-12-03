@@ -70,6 +70,8 @@ fn item(n: usize, s: &S) -> Item {
     Item {
         background: None,
         id: format!("{n:04}aaaa-0000-4000-8000-00000000000{}", n % 10),
+        model: (s.source == Source::Copilot).then(|| "sample-model".into()),
+        host_pulled_at: None,
         key: format!("key{n}"),
         file: PathBuf::from("/nonexistent/sessio-frames.jsonl"),
         mtime: NOW - s.ago_min * 60_000,

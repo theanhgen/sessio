@@ -45,7 +45,7 @@
 === 104x26 ===
  ↑↓ projects 24h all  │ ↵ resume · ^r reply · ◆ 1 waiting on you · ? help · esc back-to-filter
  ⌂ everything  6   7  │ 🔍 limiter▏  search in text · all sessions · searching…
- ⏸ open        2   3  │ 1/3 ●▶add rate limiting to auth routes│○▶ship the…│○copilot triage flaky…│
+ ⏸ open        2   3  │ 1/3 ●▶add rate limiting to auth routes│○▶ship the…│ +1›
  ◆ waiting     1   1  │ ────────────────────────────────────────────────────────────────────────────────
  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │ add rate limiting to auth routes
  web-app       2   2  │    ● active · 2m ago · not running   api · feat/limiter · 14 prompts
@@ -72,7 +72,7 @@
 === 160x40 ===
  ↑↓ projects  24h all  │ ←→ session · type · ⇥ expand-reply · ↵ resume · ^r reply · ^g issues · ◆ 1 waiting on you · ? help · esc back-to-filter
  ⌂ everything   6   7  │ 🔍 limiter▏  search in text · all sessions · searching…
- ⏸ open         2   3  │ 1/3 ●▶add rate limiting to auth routes│○▶ship the…│○copilot triage flaky…│
+ ⏸ open         2   3  │ 1/3 ●▶add rate limiting to auth routes│○▶ship the…│○copilot triage flaky… · sample-model│
  ◆ waiting      1   1  │ ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │ add rate limiting to auth routes
  web-app        2   2  │    ● active · 2m ago · not running   api · feat/limiter · 14 prompts

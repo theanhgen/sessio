@@ -31,6 +31,9 @@ pub const RECENT_MS: i64 = 24 * 60 * 60 * 1000;
 
 #[derive(Debug, Clone)]
 pub struct Item {
+    pub model: Option<String>,
+    /// Host-wide time of the last successful pull, not when this transcript was copied.
+    pub host_pulled_at: Option<i64>,
     pub id: String,
     pub key: String,
     pub file: PathBuf,
@@ -288,6 +291,10 @@ fn load_with(
     pins: &HashSet<PathBuf>,
 ) -> Vec<Item> {
     let selected = discover::select(rows, CAP, extra);
+    #[cfg(not(target_arch = "wasm32"))]
+    let host_pulled_at = discover::host().and_then(crate::pull::stamp).map(|s| s.at);
+    #[cfg(target_arch = "wasm32")]
+    let host_pulled_at = None;
     let parsed = parse_all(&selected);
     let mut names = if selected.iter().any(|r| r.source == Source::Codex) {
         crate::codex::names()
@@ -326,6 +333,8 @@ fn load_with(
             let open_reason = if open { reason } else { None };
 
             Item {
+                model: tail.model.or(head.model),
+                host_pulled_at,
                 background: None,
                 replies: Replies::default(),
                 pinned: pins.contains(&row.file),
@@ -750,6 +759,8 @@ mod tests {
     fn at(cwd: &str, project: &str) -> Item {
         Item {
             id: project.into(),
+            model: None,
+            host_pulled_at: None,
             background: None,
             key: format!("{project}/{project}.jsonl"),
             file: PathBuf::new(),

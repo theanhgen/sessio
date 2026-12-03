@@ -87,7 +87,7 @@ Every [release](https://github.com/theanhgen/sessio/releases) has a `.tar.gz` pe
 - **`^a` archive** — hides a session you're done with from every tab; press again to unarchive. Archived sessions collect in a `🗄 archived` tab (you can still resume from there). The feedback row names the session and says how to get it back (`↑↓ to 🗄 archived, then ^a`). **A session you work in again comes back out on its own** — archiving records when you hid it, and anything written to afterwards is un-hidden on the next refresh. This is a sessio-local declutter list only — the transcript files are never touched, so `claude --resume` still works and Claude's own cleanup still applies.
 - **Live refresh** — the list updates every 2s. `●` and `○` show session age. `◉` means sessio observed an attached Claude process (registry checked against `ps`) or a fresh background job reported `running`. Without an applicable job or attached process, local Claude says `not running`. Copilot, Codex, agy and pulled `--host` rows say `status unknown`.
 - **Background Claude jobs** — a record in `$CLAUDE_CONFIG_DIR/jobs/<job>/state.json` (default `~/.claude/jobs`) annotates its existing Claude transcript, never adds a session. sessio ignores reports older than seven days or older than the transcript's last write. A `blocked` job joins `◆ waiting` and shows its question, or `reason not reported`. Failed jobs say `✗ failed (background)`; `done` and other states appear as words, not live marks. Open these sessions with `claude agents`, not resume, reply or kill. `SESSIO_AGENTS=0` turns job detection off.
-- **`◆` tells you when a session starts waiting on you** — while the dashboard is open, a running session that flips to `waiting` (a permission prompt, a question) posts a macOS notification titled `sessio`, naming the session and what it is waiting for, and shows the same line in the feedback row at the bottom of the window. One wait is one notification however long it lasts; several flipping in the same refresh are one notification that counts them. Sessions already waiting when sessio starts are not announced. With [terminal-notifier](https://github.com/julienXX/terminal-notifier) installed (`brew install terminal-notifier`) the notification carries sessio's icon, and **clicking it brings that session's Ghostty window forward**, the same switch `↵` makes; without it the notification comes from AppleScript and a click only opens Script Editor. Off the Mac it rings the terminal bell instead. `SESSIO_NOTIFY=0` turns it off.
+- **`◆` tells you when a session starts waiting on you.** The notification says how many sessions just started waiting. It never includes a title, prompt or question; open `◆ waiting` to see which session needs you and why. A continuing wait never repeats, sessions already waiting at startup stay quiet, and simultaneous waits share one notification. On macOS, with [terminal-notifier](https://github.com/julienXX/terminal-notifier) installed, clicking a single attached session's notification focuses its Ghostty terminal. Without it sessio uses AppleScript; off macOS it rings the terminal bell. `SESSIO_NOTIFY=0` turns alerts off.
 - **Feedback row** — what a key did (resumed, refused, failed, `↵ again` to confirm) appears on the bottom row, the full width of the window, instead of pushing hints off the key bar; a long message wraps onto a second row. Every message about a session names it (`"fix login redirect…" is running (pid 4242 · ttys009 · busy) — …`), so it still makes sense after you have moved on, and a result that arrives later — a reply, a `^k` — names the session it is about. Green means it happened; in progress is marked `⏳`, refused is yellow, failed is red with `✗`.
 - **Small windows** — the dashboard lays out from 50x12 up. Below that it says `window too small (need 50x12)` and keeps only the highlighted project and session, its state (with the pid and tty of a running one), any feedback, and the keys, which work as usual.
 - **Preview** — under the title, the state says what sessio observed: `◆ waiting on you · input needed · pid 4242 · ttys009`, `◉ running · busy · pid · tty`, `✗ failed (background)`, or `● active · 2m ago · not running`. An open session adds `▶ unfinished · <reason>`. On a narrow window the state wraps rather than losing the pid and tty. Where it is (project, git branch, prompt count) sits beside the state when the window is wide enough, and on its own row when it isn't. Then what the file is (token totals — input, output, cache write, cache read, counted once per API response; no prices — the transcript's size, and whether it was named), with the repo's open issues beside it on a wide window, then Claude's **recap** (the goal / state / whose-move paragraph it writes when you leave a session; the compact summary is shown when there is no recap), the first and last prompt you typed, and Claude's latest reply rendered as markdown (fenced code, tables, CJK). The reply is never cut off for good: when it is taller than the preview, its last row says how much is left (`↓ 40 more lines · PgDn scrolls`, then `lines 20–38 of 88 · ↓ 50 more`), and **`PgUp` / `PgDn`** scroll it a page at a time. Only the reply moves; another session starts at the top, and the 2s refresh keeps your place. `⇥` hides the first/last prompts to give the reply more room. On a narrow window the labels lead their text (`recap: …`, `reply: …`) instead of taking a 12-column gutter, and a short window drops the file facts, then the prompts, before it squeezes the recap or the reply. Until the transcript is read the preview says `reading transcript…`; `no recap yet` and `no reply yet` say what is missing. A table too wide for the window is set as one `header: cell` line per row rather than cut. A session whose recap says the next move is yours is marked as open.
@@ -145,6 +145,11 @@ Missing sources are skipped. Browse the newest 300 ordinary sessions across sour
 to 300 helpers across sources. Helpers never displace ordinary rows; pins and text matches
 can reach past either cap.
 
+Session tabs and CLI rows show the recorded model when sessio finds one. `model: null` means
+unknown, not a provider default. On pulled rows, **host last pulled** and JSON `host_pulled_at`
+describe the host’s last successful pull. An older transcript may not have been included in
+that pull; `modified` still means the transcript’s own last write.
+
 ## Keys
 
 | Key | Action |
@@ -176,6 +181,7 @@ issues, `^o` and `^n` are dashboard-only). A bare `sessions` still opens the das
 
 ```sh
 sessions ls                        # recent sessions, newest first (20; -n 0 for all)
+sessions doctor --json             # diagnose local history and commands without starting an agent
 sessions ls --here --open          # unfinished work in this folder's project
 sessions ls --repo                 # this Git checkout and its linked worktrees
 sessions ls --waiting              # running sessions blocked on you
@@ -203,6 +209,10 @@ sessions pull lansium              # copy another Mac's transcripts here over ss
 sessions digest --host lansium     # what happened over there; `sessions --host lansium` browses it
 ```
 
+- **`doctor`** shows the effective history paths, missing, empty or unreadable stores,
+  provider commands on PATH, ripgrep, platform, Ghostty detection and existing pull stamps.
+  It reads no prompt bodies and never contacts a host. A missing command prevents resume,
+  not browsing; an empty store does not mean the agent is uninstalled.
 - **Session refs** identify the source as well as the native id: `claude:<id>`, `copilot:<id>`, `codex:<id>` or `agy:<id>`.
   A unique bare id or prefix still works. `ls` and `find` print eight characters when enough,
   more when needed, and include the source if two agents used the same id. An ambiguous ref
