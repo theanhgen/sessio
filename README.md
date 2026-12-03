@@ -364,21 +364,26 @@ After a reboot, open Ghostty and run `sessions layout restore`.
 
 ### Find an open session from Spotlight
 
-On macOS with Ghostty, `sessions spotlight install` gives every running Claude Code session a
-launcher in `~/Sessions`, named `<project> — <title>`. Type a project or a word of the title in
-Spotlight, press Enter, and Ghostty brings that session's pane to the front: the exact split, not
-just its window, in about 0.2 seconds. Only open sessions have a launcher, so a search that finds
-nothing means nothing by that name is running.
+On macOS, `sessions spotlight install` gives each running Claude Code session with a terminal
+a launcher in `~/Sessions`, named `<project> — <title>`. Type a project or title word in
+Spotlight and press Enter to jump to the session's pane in **Rex or Ghostty**. Other terminals
+still get launchers, but the helper can't focus their panes.
+
+In Rex, jumping within the visible session works with Remote Control off. To jump to a
+different Rex session, enable **Remote Control** in Rex Settings → General. With it off,
+the helper focuses the pane within its session and brings Rex forward, but you'll need to
+select that session yourself. Sessio never changes the setting.
 
 It installs a small helper, `~/Applications/Sessio Focus.app`, that launchd keeps running
-(`com.sessio.focus`); the first jump asks to let it control Ghostty. Keep the launchers current by
+(`com.sessio.focus`); the first Ghostty jump asks to let it control Ghostty. Keep the launchers current by
 adding `sessions spotlight sync` to the same hooks:
 
 ```json
 { "type": "command", "command": "sessions spotlight sync >/dev/null 2>&1 &" }
 ```
 
-`sessions spotlight status` shows what is installed; `sessions spotlight uninstall` removes the
+`sessions spotlight status` shows what is installed, whether Rex is reachable, and whether
+Rex.app accepts Remote Control actions. `sessions spotlight uninstall` removes the
 helper, its LaunchAgent and the launchers. Spotlight's own "Windows" results match a Ghostty
 window only by the title of its focused pane, so pick the launcher (the app with the Ghostty
 icon), not the window.

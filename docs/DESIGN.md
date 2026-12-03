@@ -113,11 +113,19 @@ words of its alias or native title, quoted, at most `TARGET_MAX = 32` columns (`
   terminal by tty: `↗ switched to "x"'s Ghostty terminal — already running (pid · tty · status)`.
   Inside Rex, `↵` checks local terminal blocks in the dashboard's own Rex session on demand.
   Both the dashboard and the target must match their respective panes by pid. A successful
-  `rex focus` selects the block and its tab; sessio never selects a different Rex session,
+  `rex focus` selects the block and its tab; the dashboard never selects a different Rex session,
   enables Remote Control or sends keys. Without an exact switch, the guard says: `"x" is already
   running (pid · tty · status) — go to that terminal, or ↵ again to open it twice`. Only
   `SESSIO_FOCUS=1` tries raising a Ghostty window by title, and says `raised`, never `focused`.
   A Rex lookup failure never falls back to raising a window by title.
+- **Spotlight launchers (macOS).** `sessions spotlight sync` indexes running Claude sessions
+  with a tty regardless of terminal; the launcher stores a session ID, not a pane. At open time
+  the helper resolves the live pid and tty. It searches Rex's local terminal blocks across
+  sessions for that exact pid, focuses the matching block, asks Rex.app to select its session
+  and window, then brings the app forward. If Remote Control is off, the pane focus still works,
+  but Rex.app stays on its current session. Without a verified Rex match, the helper uses
+  Ghostty's existing tty lookup. `spotlight status` probes a read-only Rex.app action; it
+  neither moves focus nor changes Remote Control.
 - **Consent** (`↵ again`, `^o again`, `^k again`) is armed by its warning and withdrawn by any
   other key, by the flash expiring (`FLASH`), and by a background result taking the feedback row
   (`App::report`), so it never stays armed behind a message that no longer asks

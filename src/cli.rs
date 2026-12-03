@@ -114,7 +114,7 @@ USAGE:
                                     one already running gets a shell instead
   sessions layout show [file]       what a restore would open [--json]
   sessions spotlight install        Spotlight launchers for open sessions: search a
-                                    project or title, land on its Ghostty pane (macOS)
+                                    project or title, land on its Rex or Ghostty pane (macOS)
   sessions spotlight sync           add/remove launchers to match what is open (for a hook)
   sessions spotlight status|uninstall
   sessions --update                 update an npm install, or say how to update this one
@@ -1577,7 +1577,7 @@ fn resume_cmd(o: &Opts) -> Result<(), Fail> {
 /// `layout save|restore|show [file]`. The file defaults to `<claude-home>/.sessio/layout.json`.
 #[cfg(not(target_os = "macos"))]
 fn spotlight_cmd(_o: &Opts) -> Result<(), Fail> {
-    Err(err("spotlight launchers are macOS only (they jump to a Ghostty pane)"))
+    Err(err("spotlight launchers are macOS only (they jump to a Rex or Ghostty pane)"))
 }
 
 #[cfg(target_os = "macos")]

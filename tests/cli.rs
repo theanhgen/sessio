@@ -15,6 +15,40 @@ const A: &str = "aaaa1111-0000-4000-8000-000000000001";
 const B: &str = "aaaa2222-0000-4000-8000-000000000002";
 const C: &str = "cccc3333-0000-4000-8000-000000000003";
 
+#[cfg(target_os = "macos")]
+#[test]
+fn spotlight_status_before_install_finds_rex_with_a_launchd_path() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = tempfile::tempdir().unwrap();
+    let bin = home.path().join(".local/bin");
+    fs::create_dir_all(&bin).unwrap();
+    let rex = bin.join("rex");
+    fs::write(&rex, r#"#!/bin/sh
+[ "$1" = --autostart=false ] && [ "$2" = --timeout ] && [ -z "$REX_SERVER$REX_BLOCK$REX_CLIENT" ] || exit 1
+case "$3" in *ms) shift 3 ;; *) exit 1 ;; esac
+case "$*" in
+  'api call server.status') echo '{"host_id":"local"}' ;;
+  'client ls --json') echo '{"clients":[{"client_id":"test","info":{"kind":"app","platform":"macos"},"principal":{"transport":"unix"}}]}' ;;
+  'do -C test client.update.status') echo 'Rex.app is not accepting actions.' >&2; exit 1 ;;
+  *) exit 1 ;;
+esac
+"#).unwrap();
+    fs::set_permissions(&rex, fs::Permissions::from_mode(0o755)).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_sessio"))
+        .args(["spotlight", "status"])
+        .env_clear()
+        .env("HOME", home.path())
+        .env("PATH", "/usr/bin:/bin")
+        .env("REX_SERVER", "synthetic-remote")
+        .env("REX_BLOCK", "synthetic-block")
+        .env("REX_CLIENT", "synthetic-client")
+        .output().unwrap();
+    assert!(out.status.success());
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(text.contains("not installed") && text.contains("Rex: reachable\nRemote Control: off"), "{text}");
+}
+
 /// Three sessions in two projects, under a throwaway home:
 ///
 /// * A — `alpha`, newest, titled, answered.

@@ -181,6 +181,13 @@ the command for the user to run **on that host**. Actual resume, `reply`, `name`
   `waiting`. Anything else exits `1` with the reason. It ends a process the user may still want,
   so run it only on a session the user named for ending; `ended: false` means the process was
   signalled and was still there after 3s. Non-Claude sessions are refused ("kill is Claude-only").
+- **Spotlight (macOS):** `sessions spotlight install` installs a helper and one launcher per
+  running Claude session with a tty in `~/Sessions`; `sync` refreshes these, and `uninstall`
+  removes them. Searching by project or title jumps to the session's Rex or Ghostty pane.
+  `sessions spotlight status` reports whether the helper is installed, Rex is reachable and
+  Rex.app accepts actions. With Remote Control off, focusing a pane in the visible Rex session
+  still works; for a different session the user must select it or enable Remote Control in
+  Rex Settings → General. Never change that setting for them.
 - **Layout (macOS, Ghostty 1.3+):** `sessions layout save` records the user's Ghostty windows,
   tabs, splits and the Claude session in each pane; `sessions layout show` prints what is saved
   and marks sessions that are running now (`show --json` prints the file). `sessions layout
