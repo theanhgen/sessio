@@ -26,6 +26,8 @@ pub mod parse;
 pub mod pull;
 pub mod rank;
 pub mod resume;
+#[cfg(not(target_arch = "wasm32"))]
+mod rex;
 pub mod safety;
 pub mod search;
 pub mod store;

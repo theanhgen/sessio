@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Inside Rex, `↵` switches to a pane in the same Rex session when its process information
+  confirms the attached Claude's pid. Otherwise sessio keeps the existing second-Enter guard.
 - Session rows show recorded models when known and distinguish a host's last successful pull
   from transcript age. `sessions doctor [--json]` explains local history and command availability;
   empty lists suggest a next step.

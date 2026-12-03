@@ -426,7 +426,7 @@ The demo needs JavaScript. Everything else on this page does not.</noscript></pr
         <p>Resume in the folder it ran in, or answer it without leaving the list.</p>
         <ul>
           <li><b><kbd>↵</kbd> resumes here</b>: <span class="mono">claude --resume</span> in the session's own folder, replacing sessio.</li>
-          <li><b>Never twice by accident.</b> On a running <span class="running">◉</span> session, <kbd>↵</kbd> under Ghostty switches to its terminal; elsewhere it names the pid and tty, and only a second <kbd>↵</kbd> opens another copy.</li>
+          <li><b>Never twice by accident.</b> On an attached <span class="running">◉</span> Claude, <kbd>↵</kbd> tries its Ghostty terminal or a verified pane in the same Rex session. Otherwise it names the pid and tty, and only a second <kbd>↵</kbd> opens another copy.</li>
           <li><b><kbd>^o</kbd></b> opens it in a new Ghostty window and keeps sessio open; <b><kbd>^n</kbd></b> starts a new session in its folder.</li>
           <li><b><kbd>^r</kbd> replies</b> with one turn without opening it; <b><kbd>^t</kbd></b> follows a running session's tail; <b><kbd>^k</kbd></b> ends one left idle over 48h.</li>
         </ul>
@@ -498,7 +498,7 @@ The demo needs JavaScript. Everything else on this page does not.</noscript></pr
       <tr><td class="k"><kbd>^r</kbd></td><td>Reply with one turn without opening it (Claude only; the first press warns that it spends tokens; refused while running). For scripts: <code>sessions reply --json</code>.</td></tr>
       <tr><td class="k"><kbd>⇥</kbd> <kbd>^e</kbd></td><td>Give the latest reply more room (hides the first and last prompts), or back</td></tr>
       <tr><td class="k"><kbd>PgUp</kbd> <kbd>PgDn</kbd></td><td>Scroll the latest reply a page; only the reply moves</td></tr>
-      <tr><td class="k"><kbd>↵</kbd></td><td>Resume here. For an attached process, switch under Ghostty or say where it is. For a background job, show <code>open it with: claude agents</code> instead.</td></tr>
+      <tr><td class="k"><kbd>↵</kbd></td><td>Resume here. For an attached process, try its Ghostty tty or a pane in this Rex session, otherwise show where it is. For a background job, show <code>open it with: claude agents</code> instead.</td></tr>
       <tr><td class="k"><kbd>^o</kbd></td><td>Ghostty only: resume in a <b>new</b> Ghostty window and keep sessio open, behind the same already-running guard (confirmed with a second <kbd>^o</kbd>)</td></tr>
       <tr><td class="k"><kbd>^n</kbd></td><td>Start a new <code>claude</code> in the selected session's folder — a new window under Ghostty, this window elsewhere</td></tr>
       <tr><td class="k"><kbd>^t</kbd></td><td>Follow a running <span class="running">◉</span> session's tail, read-only; any move stops it</td></tr>

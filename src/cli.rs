@@ -148,6 +148,8 @@ KEYS (the dashboard; ? there explains each):
   ^f search-in-text · ^a archive · ⇥/^e expand-reply · PgUp/PgDn scroll-reply
   ^r reply · ^t follow · ^g issues · ^k end-stale
   ↵ resume · ^o new-window · ^n new-session · ? help · esc quit · ^c quit
+  Already running: ↵ tries its Ghostty tty or a verified pane in this Rex session;
+  otherwise it shows the pid and tty. Only a second ↵ opens another copy.
 ",
         env!("CARGO_PKG_VERSION")
     )

@@ -111,10 +111,13 @@ words of its alias or native title, quoted, at most `TARGET_MAX = 32` columns (`
   `↩ "x" is back from 🗄 archived — written to again`.
 - **Running sessions (`↵`, `^o`).** Under Ghostty 1.3+ sessio switches to the session's own
   terminal by tty: `↗ switched to "x"'s Ghostty terminal — already running (pid · tty · status)`.
-  Otherwise it does not move you anywhere and says so in terms you can act on: `"x" is already
+  Inside Rex, `↵` checks local terminal blocks in the dashboard's own Rex session on demand.
+  Both the dashboard and the target must match their respective panes by pid. A successful
+  `rex focus` selects the block and its tab; sessio never selects a different Rex session,
+  enables Remote Control or sends keys. Without an exact switch, the guard says: `"x" is already
   running (pid · tty · status) — go to that terminal, or ↵ again to open it twice`. Only
   `SESSIO_FOCUS=1` tries raising a Ghostty window by title, and says `raised`, never `focused`.
-  No message implies that a window outside Ghostty was focused.
+  A Rex lookup failure never falls back to raising a window by title.
 - **Consent** (`↵ again`, `^o again`, `^k again`) is armed by its warning and withdrawn by any
   other key, by the flash expiring (`FLASH`), and by a background result taking the feedback row
   (`App::report`), so it never stays armed behind a message that no longer asks
@@ -210,8 +213,8 @@ Simultaneous transitions share one count instead. A single attached session supp
 (`◆ waiting`, `◉ running`, including job reports; `stale` for processes), **transcript** (`●` `○` for age, `✦` for a new reply since preview), **unfinished** (`▶`
 and its four reasons) and **agent** (`copilot`, `codex`, `agy`). It fits 80x24; a shorter window ends on
 `… a taller window shows the rest`. The `↵` line says what happens on a running session under
-Ghostty (switch to its terminal by tty) and elsewhere (say its pid · tty); it must not promise to
-focus or raise a window.
+Ghostty (try its tty) or Rex (try its pane in this Rex session); otherwise it gives the pid · tty.
+It must not promise to raise an arbitrary window.
 
 The CLI's `resume --check` describes the same target as `resume`, without acting. A local
 folder blocker is still a report on stdout, but exits `1`; returning a command, a running
@@ -234,7 +237,7 @@ Verified against `handle_key` and `compose_key` in `src/ui.rs`.
 | `^r` | reply without opening (first press warns it spends tokens; Claude only; refused while running or while a reply to it is in flight; restores a failed reply's text). CLI: `sessions reply --json` returns the answer |
 | `⇥`, `^e` | give the latest reply more room (hide the first / last prompts), or back |
 | `PgUp` `PgDn` | scroll the latest reply a page (its window's height less one line); nothing else moves |
-| `↵` | resume here; on an attached session switch under Ghostty, else say where and require a second `↵`. Background: `open it with: claude agents`, never arm a second press. CLI: `resume --check` reports the CLI guard (pid and tty), not a promise to switch |
+| `↵` | resume here; on an attached session try its Ghostty tty or verified pane in this Rex session, else say where and require a second `↵`. Background: `open it with: claude agents`, never arm a second press. CLI: `resume --check` reports the CLI guard (pid and tty), not a promise to switch |
 | `^o` | resume in a new Ghostty window, keeping sessio open (same running guard as `↵`) |
 | `^n` | new session in the highlighted session's folder (new window under Ghostty) |
 | `^t` | follow / unfollow a running Claude session's tail, read-only; `sessions tail <ref>` reads a transcript once (not agy) |

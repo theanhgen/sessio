@@ -1816,9 +1816,12 @@ fn resume_selected(
         let at = running_where(&live);
         // Ghostty can name the exact terminal by tty, tab and split included — so going to the
         // session is the default there, not an opt-in. Title matching stays behind SESSIO_FOCUS.
-        if resume::in_ghostty() && resume::focus_tty(&live.tty) {
+        let rex = !new_window && crate::rex::inside();
+        if rex && !live.tty.is_empty() && crate::rex::focus(live.pid) {
+            app.say(Tone::Success, format!("↗ switched to {who}'s Rex pane — already running ({at})"));
+        } else if !rex && resume::in_ghostty() && resume::focus_tty(&live.tty) {
             app.say(Tone::Success, format!("↗ switched to {who}'s Ghostty terminal — already running ({at})"));
-        } else if focus_enabled() && resume::focus_window_titled(&name) {
+        } else if !rex && focus_enabled() && resume::focus_window_titled(&name) {
             // Title matching raises a Ghostty window whose title matches, which is not always
             // the one in front (README): say what was done, not that you are there.
             app.say(Tone::Success, format!("↗ raised a Ghostty window for {who} by its native title — already running ({at})"));
@@ -3656,7 +3659,7 @@ fn help_lines(cols: usize, rows: usize) -> Vec<Line<'static>> {
         ),
         k(
             "↵",
-            "resume here. Already running: under Ghostty, switch to its tty;",
+            "resume here. Running: try its Ghostty tty or same-session Rex pane;",
         ),
         k(
             "",
@@ -5883,7 +5886,7 @@ mod tests {
     }
 
     /// The help's legend covers every mark, grouped by what it is evidence of, explains why a
-    /// session is unfinished, and does not promise to bring a window forward outside Ghostty.
+    /// session is unfinished, and names the limits on switching to a running session.
     #[test]
     fn help_groups_the_status_legend() {
         let text = |ls: &[Line]| {
@@ -5901,7 +5904,7 @@ mod tests {
         for why in ["no reply", "recap says your move", "proposed next", "uncommitted"] {
             assert!(full.contains(why), "{why} missing:\n{full}");
         }
-        assert!(full.contains("under Ghostty") && full.contains("otherwise says its pid · tty"), "{full}");
+        assert!(full.contains("Ghostty tty or same-session Rex pane") && full.contains("otherwise says its pid · tty"), "{full}");
         assert!(!full.to_lowercase().contains("focus"), "no promise to focus a window:\n{full}");
 
         // 80x24 holds all of it; smaller windows say there is more, and nothing overflows.
@@ -7063,7 +7066,7 @@ pub mod demo {
         let what = match (key, it.live(&app.live)) {
             ("^n", _) => format!("nothing started · ^n starts a new claude in {cwd}"),
             ("↵", Some(live)) => format!(
-                "{who} is running ({}) · in Ghostty ↵ switches to its terminal",
+                "{who} is running ({}) · ↵ can switch to its Ghostty tty or same-session Rex pane",
                 running_where(live)
             ),
             ("↵", None) => format!(
