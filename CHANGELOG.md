@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.1 - 2026-12-03
+
+### Added
+- The agent skill now covers Rex restarts: `skills/sessio/scripts/rex-restore.sh` resumes each Rex
+  pane's last Claude session in that pane, with a dry run and a check that each one loaded.
+
 ## 1.9.0 - 2026-12-03
 
 ### Added
