@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `sessions reply --json <ref> "<message>"` returns the full session ref and the answer from
+  one Claude turn. If Claude started but the answer was lost, the outcome is `unknown`: inspect
+  `sessions tail <ref>` before considering another send. sessio never retries the turn for you.
 - `sessions tail <ref> [-n N] [--json]` shows the last conversation entries with speakers and
   event times. It reads backward as needed, up to 16 MiB, for Claude, Copilot, Codex or a pulled Claude
   copy (`--host`), without attaching to a process. Consecutive tool calls count as one entry

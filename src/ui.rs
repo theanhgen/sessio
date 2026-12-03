@@ -3349,7 +3349,7 @@ fn help_lines(cols: usize, rows: usize) -> Vec<Line<'static>> {
     ]));
     v.extend([
         k("^a", "archive / unarchive (a session you work in again comes back)"),
-        k("^r", "reply without opening, one turn (Claude only); failed text is kept"),
+        k("^r", "reply once to Claude; failed draft kept · CLI: sessions reply --json"),
         k("^t", "follow running Claude; any move stops · sessions tail <ref> reads once"),
         k("⇥ ^e", "give the latest reply more room / less · PgUp PgDn scroll it"),
         k("^g", "GitHub issues for the session's repo (needs gh; ↵ opens one)"),

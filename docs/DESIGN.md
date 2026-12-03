@@ -98,6 +98,12 @@ words of its title, quoted, at most `TARGET_MAX = 32` columns (`target()`).
   ever resent on its own.** While a reply is in flight, `^r` on that session and a second send are
   refused (`still sending to "x" — one reply at a time`). A running session is refused with where
   it runs: `"x" is running (pid · tty · status) — answer it in that terminal`.
+- **CLI reply receipt.** `sessions reply --json` sends the same one Claude turn as plain `reply`.
+  A successful child with a nonblank text answer gives `{ref, outcome: "answered", answer}` on
+  stdout (exit `0`). Once Claude has started, a lost, failed or unreadable response gives
+  `outcome: "unknown"`, `answer: null` and exit `1`, even if the transcript now has a reply.
+  The diagnostic points to `sessions tail <ref>`; sessio neither guesses from the transcript
+  nor resends. A refusal or launch error has no turn to report and leaves stdout empty.
 - **Archive (`^a`).** `🗄 archived "x" · to restore it: ↑↓ to 🗄
   archived, then ^a`; the preview there says `🗄 archived · hidden from every other tab · ^a
   restores it`; unarchiving says `↩ unarchived "x" · back in its project and ⌂ everything`. A
@@ -182,7 +188,7 @@ Verified against `handle_key` and `compose_key` in `src/ui.rs`.
 | `^u`, `⌘⌫` | clear the query |
 | `^f` | full-text search of the query across every transcript on disk; without ripgrep or with an empty query it says why instead |
 | `^a` | archive / unarchive the highlighted session, naming it and how to undo it |
-| `^r` | reply without opening (first press warns it spends tokens; Claude only; refused while running or while a reply to it is in flight; restores a failed reply's text) |
+| `^r` | reply without opening (first press warns it spends tokens; Claude only; refused while running or while a reply to it is in flight; restores a failed reply's text). CLI: `sessions reply --json` returns the answer |
 | `⇥`, `^e` | give the latest reply more room (hide the first / last prompts), or back |
 | `PgUp` `PgDn` | scroll the latest reply a page (its window's height less one line); nothing else moves |
 | `↵` | resume here; on a running session switch to its window under Ghostty, else say where and require a second `↵` |

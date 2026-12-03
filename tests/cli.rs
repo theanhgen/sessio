@@ -971,8 +971,108 @@ fn reply_runs_claude_in_the_sessions_folder_and_cleans_its_answer() {
     // The escape sequence is stripped: a reply is transcript text, and could set the clipboard.
     assert_eq!(String::from_utf8(o.stdout).unwrap(), "the answer]52;c;eA== ok\n");
     let seen = fs::read_to_string(&log).unwrap();
-    let expected = format!("{}\n-p\n--resume\n{A}\nhello there\n", f.work("alpha").display());
+    let expected = format!(
+        "{}\n-p\n--resume\n{A}\n--\nhello there\n",
+        f.work("alpha").display()
+    );
     assert_eq!(seen, expected);
+}
+
+#[test]
+fn reply_json_returns_this_turns_answer_and_keeps_option_like_prompts_literal() {
+    let f = Fixture::new("reply-json");
+    let log = f.root.join("args");
+    let path = f.fake_claude(
+        r#"printf '%s\n' "$@" >> "$FAKE_LOG"; printf 'First line\n"Second"\007 line\n'"#,
+    );
+    let o = f
+        .cmd(&["reply", "--json", "claude:aaaa1", "--", "--help"])
+        .env("PATH", path)
+        .env("FAKE_LOG", &log)
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", stderr(&o));
+    let receipt: Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(receipt["ref"], format!("claude:{A}"));
+    assert_eq!(receipt["outcome"], "answered");
+    assert_eq!(receipt["answer"], "First line\n\"Second\" line");
+    assert_eq!(
+        fs::read_to_string(log).unwrap(),
+        format!("-p\n--resume\n{A}\n--\n--help\n")
+    );
+}
+
+#[test]
+fn reply_json_never_resends_or_guesses_an_answer_after_a_lost_response() {
+    let f = Fixture::new("reply-unknown");
+    let shown = f.json(&["show", A, "--json"]);
+    let file = shown["transcript"].as_str().unwrap();
+    let event = assistant("Already acted.", "2026-09-01T11:00:00Z");
+    let path = f.fake_claude(
+        r#"printf '%s\n' "$EVENT" >> "$TRANSCRIPT"; printf 'partial output'; echo 'response lost' >&2; exit 3"#,
+    );
+    let o = f
+        .cmd(&["reply", A, "Check once", "--json"])
+        .env("PATH", path)
+        .env("EVENT", event.to_string())
+        .env("TRANSCRIPT", file)
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(1));
+    let receipt: Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(receipt["ref"], format!("claude:{A}"));
+    assert_eq!(receipt["outcome"], "unknown");
+    assert_eq!(receipt.get("answer"), Some(&Value::Null));
+    assert!(stderr(&o).contains("response lost"));
+    assert!(stderr(&o).contains(&format!("sessions tail claude:{A}")));
+    assert_eq!(
+        fs::read_to_string(file)
+            .unwrap()
+            .matches("Already acted.")
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn reply_json_needs_a_usable_answer_even_on_a_successful_exit() {
+    let f = Fixture::new("reply-no-answer");
+    for script in [r"printf ' \007\n'", r"printf '\377'"] {
+        let path = f.fake_claude(script);
+        let o = f
+            .cmd(&["reply", "--json", A, "Hello"])
+            .env("PATH", path)
+            .output()
+            .unwrap();
+        assert_eq!(o.status.code(), Some(1));
+        let receipt: Value = serde_json::from_slice(&o.stdout).unwrap();
+        assert_eq!(receipt["outcome"], "unknown");
+        assert_eq!(receipt.get("answer"), Some(&Value::Null));
+    }
+}
+
+#[test]
+fn reply_json_has_no_turn_receipt_if_claude_never_started() {
+    let f = Fixture::new("reply-not-started");
+    let args = ["reply", "--json", A, "Hello"];
+    let o = f.cmd(&args).env("PATH", &f.root).output().unwrap();
+    assert_eq!(o.status.code(), Some(1));
+    assert!(stderr(&o).contains("reply not started"));
+    assert!(o.stdout.is_empty());
+
+    let _decoy = Decoy::start(&f, A, "waiting");
+    let log = f.root.join("calls");
+    let path = f.fake_claude(r#"echo called >> "$FAKE_LOG""#);
+    let o = f
+        .cmd(&args)
+        .env("PATH", path)
+        .env("FAKE_LOG", &log)
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(1));
+    assert!(stderr(&o).contains("session is running"));
+    assert!(o.stdout.is_empty());
+    assert!(!log.exists());
 }
 
 #[test]

@@ -65,6 +65,9 @@ USAGE:
            [--force]                  resume even though it is already running
   sessions reply <ref> <message>    send one turn without opening it (spends tokens;
                                     `-` reads the message from stdin; Claude only)
+           [--json]                   ref, outcome (answered or unknown), and answer;
+                                      if unknown, inspect `sessions tail <ref>` before
+                                      considering another send. Never auto-resends.
   sessions archive <ref>...         hide from the dashboard and from ls
   sessions unarchive <ref>...
   sessions kill <ref> [--json]      end a running session idle for more than 48h
@@ -223,7 +226,7 @@ fn flags_for(cmd: &str) -> Vec<&'static str> {
         "tail" => vec!["--limit", "--json", "--host"],
         "digest" => vec!["--since", "--project", "--here", "--limit", "--json", "--host"],
         "pull" => vec!["--days", "--json"],
-        "kill" => vec!["--json"],
+        "reply" | "kill" => vec!["--json"],
         "layout" => vec!["--json", "--auto"],
         "resume" => vec!["--force", "--print"],
         _ => vec![],
@@ -1201,27 +1204,70 @@ fn reply(o: &Opts) -> Result<(), Fail> {
     }
 
     let mut cmd = Command::new("claude");
-    cmd.arg("-p").arg("--resume").arg(&it.id).arg(&msg).stdin(Stdio::null());
+    cmd.args(["-p", "--resume", &it.id, "--", &msg])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     if let Some(dir) = it.cwd.as_deref() {
         cmd.current_dir(dir);
     }
-    let res = cmd.output().map_err(|e| err(format!("couldn't run claude: {e}")))?;
+    let child = cmd
+        .spawn()
+        .map_err(|e| err(format!("reply not started: couldn't run claude: {e}")))?;
+    // Once spawned, even a nonzero exit can follow a transcript write or a repository action.
+    let reference = it.reference();
+    let unknown = |why: String| {
+        if o.json {
+            reply_receipt(&reference, None);
+        }
+        err(format!(
+            "reply outcome unknown: {why}\nInspect `sessions tail {reference}` before considering another send."
+        ))
+    };
+    let res = child
+        .wait_with_output()
+        .map_err(|e| unknown(format!("couldn't read claude's answer: {e}")))?;
     if !res.status.success() {
         let why = sanitize(&String::from_utf8_lossy(&res.stderr));
         let why = why.trim();
-        return Err(err(if why.is_empty() {
+        return Err(unknown(if why.is_empty() {
             format!("claude failed ({})", res.status)
         } else {
             format!("claude failed ({}): {why}", res.status)
         }));
     }
-    // Claude's answer is transcript text like any other: no escape sequences reach the terminal.
-    let mut text = sanitize(&String::from_utf8_lossy(&res.stdout));
-    if !text.ends_with('\n') {
-        text.push('\n');
+    if o.json {
+        let stdout = std::str::from_utf8(&res.stdout)
+            .map_err(|_| unknown("claude returned non-UTF-8 output".into()))?;
+        let text = sanitize(stdout);
+        if text.trim().is_empty() {
+            return Err(unknown("claude returned no answer".into()));
+        }
+        reply_receipt(&reference, Some(text.strip_suffix('\n').unwrap_or(&text)));
+    } else {
+        let mut text = sanitize(&String::from_utf8_lossy(&res.stdout));
+        if !text.ends_with('\n') {
+            text.push('\n');
+        }
+        out(&text);
     }
-    out(&text);
     Ok(())
+}
+
+fn reply_receipt(reference: &str, answer: Option<&str>) {
+    let j = ReplyJson {
+        r#ref: reference,
+        outcome: if answer.is_some() {
+            "answered"
+        } else {
+            "unknown"
+        },
+        answer,
+    };
+    out(&format!(
+        "{}\n",
+        serde_json::to_string(&j).expect("plain data")
+    ));
 }
 
 fn archive(o: &Opts, archived: bool) -> Result<(), Fail> {
@@ -1303,6 +1349,13 @@ fn kill_cmd(o: &Opts) -> Result<(), Fail> {
 }
 
 // ---------- JSON ----------
+
+#[derive(serde::Serialize)]
+struct ReplyJson<'a> {
+    r#ref: &'a str,
+    outcome: &'static str,
+    answer: Option<&'a str>,
+}
 
 #[derive(serde::Serialize)]
 struct KillJson<'a> {

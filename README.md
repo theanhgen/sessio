@@ -137,7 +137,7 @@ Missing sources are skipped. All three share the same 300-session browse cap.
 | `^u` / `⌘⌫` | clear the whole query |
 | `^f` | full-text search the current query across every transcript on disk, past the 300 too (needs ripgrep) |
 | `^a` | archive / unarchive the selected session (sessio-local hide only) |
-| `^r` | reply to the selected session without opening it |
+| `^r` | send one Claude turn without opening it; `sessions reply --json` returns the answer to a script |
 | `^t` | follow the selected running Claude session, read-only; any move stops following. For a one-time read of any source, use `sessions tail <ref>` |
 | `^g` | open GitHub issues for the session's repo (needs `gh`); `↵` opens one in the browser |
 | `⇥` / `^e` | give the latest reply more room (hides the first/last prompts), or back |
@@ -164,7 +164,7 @@ sessions find --text ECONNRESET    # search inside every transcript (needs rg)
 sessions show copilot:dddd4444     # recap, first and last prompt, last reply
 sessions tail codex:dddd4444 -n 5  # last five conversation entries, oldest first
 sessions resume 1b6324f5           # resume in its own folder, in this terminal
-sessions reply 1b6324f5 "run the tests again"   # one turn, without opening it
+sessions reply claude:1b6324f5 "Which tests passed?" --json   # one turn, without opening it
 sessions archive 1b6324f5          # hide it; `unarchive` undoes it
 sessions kill 1b6324f5             # end its claude, if it has sat idle for more than 48h
 sessions layout save               # remember Ghostty's windows, splits and their sessions
@@ -196,7 +196,7 @@ sessions digest --host lansium     # what happened over there; `sessions --host 
   shows: why a session is open, the process running it and what it is doing, whether it is
   archived, and the transcript's path. `show --json` adds `tokens`
   (`{input, output, cache_write, cache_read}`, or `null` when the transcript has no usage data).
-  `kill --json` and `layout show --json` take it too (below).
+  `reply`, `kill` and `layout show` take `--json` too.
 - **Marks** in `ls`: `◆` waiting on you, `◉` running, `▶` unfinished.
 - **Uncommitted changes count on the first look.** The dashboard checks git in the background and
   fills the flag in on a later refresh. A command has no later refresh, so it waits for those
@@ -205,7 +205,12 @@ sessions digest --host lansium     # what happened over there; `sessions --host 
   pass `--force`, and needs a terminal; `--print` prints the command instead. `reply` refuses a
   running session, spends tokens like `^r`, and strips control characters from Claude's answer
   before printing it. A message that starts with `-` goes after `--`, and `-` alone reads it from
-  stdin. `kill` follows `^k`'s rules without the second press — running it is the consent — and
+  stdin. `reply --json` prints one object with the full `ref`, `outcome: "answered"` and the
+  `answer` from that turn (exit `0`). If Claude started but no answer could be confirmed, it prints
+  `outcome: "unknown"` and `answer: null` (exit `1`, reason on stderr). The turn may already have
+  acted: inspect `sessions tail <ref>` before considering another send. Nothing is resent
+  automatically. A refusal or failure to start prints no receipt.
+  `kill` follows `^k`'s rules without the second press — running it is the consent — and
   exits `1` with the reason when a session is not running, was active within 48 hours, or is
   `busy` or `waiting`; `--json` prints the pid, idle days and whether the process went.
 - **`layout`** (macOS, Ghostty 1.3+) saves to `~/.claude/.sessio/layout.json` (under
