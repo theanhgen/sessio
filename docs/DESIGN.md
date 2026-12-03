@@ -182,7 +182,7 @@ Verified against `handle_key` and `compose_key` in `src/ui.rs`.
 |---|---|
 | `↑` `↓` | previous / next project (in the `^g` list: previous / next issue) |
 | `←` `→` | previous / next session tab |
-| type | filter by alias, native title, project, first prompt (literal first, fuzzy fallback) |
+| type | filter by alias, native title, project, first prompt, branch, cwd, source or exact ref (literal first, fuzzy fallback) |
 | `⌫` | delete a character of the query |
 | `^w`, `⌥⌫` | delete the last word of the query |
 | `^u`, `⌘⌫` | clear the query |
@@ -381,9 +381,16 @@ reader or dependency ships on this evidence.
 The query row and an empty list share one `QueryState`, so they cannot disagree. The row is
 `🔍 <query>▏  <mode> · <found>`; the mode is dim, the count takes the role in the table. A filter
 covers the selected tab, which the panel's highlight names, so the query row does not repeat
-it; text search, which reaches past the tab, says `all sessions` (or the tab it is counting in). Typing filters the `CAP = 300` newest sessions in the selected tab by alias, native title, project and
-first prompt; `^f` reads every supported local transcript (Claude, Copilot and Codex), past the cap, and loads
-what it finds.
+it; text search, which reaches past the tab, says `all sessions` (or the tab it is counting in).
+Typing and CLI `find` rank the same metadata within the current scope of the newest 300 sessions.
+A complete native id or `source:id` ranks first (never fuzzy-match an id), then an exact alias,
+then literal matches in the title, alias, project, first prompt, branch, recorded cwd or source.
+Literal hits rank by position, then recency; only without a literal hit do subsequences count.
+A dashboard refresh keeps the selected session by key if it still matches.
+
+`--source` on `ls` and `find` takes one agent (`claude`, `copilot` or `codex`) and intersects
+the other filters. `^f` and `find --text` still search conversations beyond the cap, not
+metadata. With `--source`, `find --text` greps only that agent's transcripts on the selected host.
 
 | State | Query row | Session strip (empty list) | Advice under it |
 |---|---|---|---|

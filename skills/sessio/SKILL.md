@@ -17,7 +17,7 @@ If `sessions --version` fails, sessio is not installed: `npm i -g sessio` or
 ## Reading
 
 Always pass `--json` and parse it. `ls` and `find` return at most 20 sessions unless told
-`-n <N>` (`-n 0` for all), newest first.
+`-n <N>` (`-n 0` removes the output limit). `ls` is newest first; metadata `find` is ranked.
 
 | Command | Use it for |
 |---|---|
@@ -27,7 +27,8 @@ Always pass `--json` and parse it. `ls` and `find` return at most 20 sessions un
 | `sessions ls --open --json` | unfinished work (see `open_reason`) |
 | `sessions ls --waiting --json` | running sessions blocked on the user right now |
 | `sessions ls --running --json` | sessions with a `claude` attached right now |
-| `sessions find "<words>" --json` | rank by alias, native title, project and first prompt |
+| `sessions ls --source codex --json` | only Codex rows; `claude` and `copilot` are the other valid sources |
+| `sessions find "<words>" --json` | search alias, native title, project, first prompt, branch, cwd or source; a full native id or qualified ref ranks first, then an exact alias |
 | `sessions find --text "<term>" --json` | search the conversation of every transcript (prompts, replies, tool calls and output), older ones too (needs `rg`); the injected skill/tool lists don't match |
 | `sessions show <ref> --json` | one session in full: recap, summary, first and last prompt, last reply |
 | `sessions tail <ref> -n 5 --json` | the last five conversation entries, oldest first, without attaching or sending a turn |
@@ -36,6 +37,8 @@ Always pass `--json` and parse it. `ls` and `find` return at most 20 sessions un
 | `--host <host>` on `ls`, `find`, `show`, `tail`, `digest` | read that machine's pulled copy instead of this one |
 
 Filters combine: `sessions ls --here --open --json`. `--archived` lists only archived sessions.
+Metadata filters use the newest 300 sessions across all sources. To search older conversation
+text from just one agent, use e.g. `sessions find --text "parser" --source copilot --json`.
 
 `ls` / `find` return an array of:
 

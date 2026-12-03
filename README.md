@@ -82,7 +82,7 @@ Every [release](https://github.com/theanhgen/sessio/releases) has a `.tar.gz` pe
 - **Counts in the project panel** — beside every tab, right-aligned: sessions touched in the last 24 hours (`·` for none), then all of them. The panel drops the numbers before it abbreviates a name.
 - **`⏸ open` tab** — "pick up where you left off": surfaces unfinished sessions (Claude ended asking/proposing and you didn't answer, a prompt got no reply, Claude's recap says the move is yours, or the folder has uncommitted git changes — marked on that folder's newest session). Open sessions are marked with an amber `▶` in any view, and the preview says which reason applies: `▶ unfinished · your prompt got no reply`.
 - **`◆ waiting` tab** — right below `⏸ open`, while any running session has stopped on a question or permission prompt: exactly those sessions, one `↑↓` away. It disappears again once nothing is waiting. The key bar counts them exactly (`◆ 3 waiting on you`) and never drops that hint, however narrow the window.
-- **🔍 Type to filter** — instantly narrows the selected tab by alias, native title, project, or first prompt, among the 300 most recent sessions. `^w` (or `⌥⌫`) rubs out a word, `^u` (which is what `⌘⌫` sends) clears the query. Literal matches are shown first; if none exist, sessio falls back to fuzzy subsequence matching and says so (`3 fuzzy matches · none exact`). The query row always says which search is on and what it found: `filter · 4 matches` (the row under it names the tab it covers).
+- **🔍 Type to filter** — narrows the selected tab among the 300 most recent sessions. Type a branch, part of the working directory, a source (`claude`, `copilot`, `codex`), or words from the alias, native title, project or first prompt. Paste a full `source:id` or native id to put that session first. Exact aliases come next, then literal matches; only if none match does sessio show fuzzy matches (`3 fuzzy matches · none exact`). `^w` (or `⌥⌫`) drops a word; `^u` (or `⌘⌫`) clears the query.
 - **`^f` full-text search** — greps the full transcript body for the query, across *all* supported sessions on disk, including ones older than the 300 the list browses. Only the conversation counts: your prompts, the replies, tool calls and their output, and titles recorded in the transcript. What the agent injects around it (the skill and tool lists, CLAUDE.md, `<system-reminder>` blocks, copies of API requests) is the same in nearly every session, so a match there is ignored. The query row turns to `search in text · all sessions` and shows `searching…`, the match count, or `✗ failed` with the reason in the feedback row. `esc` goes back to filtering the same query. An empty list says why — no sessions yet, nothing in this tab, no filter match, no transcript match — and which key gets you out.
 - **`^a` archive** — hides a session you're done with from every tab; press again to unarchive. Archived sessions collect in a `🗄 archived` tab (you can still resume from there). The feedback row names the session and says how to get it back (`↑↓ to 🗄 archived, then ^a`). **A session you work in again comes back out on its own** — archiving records when you hid it, and anything written to afterwards is un-hidden on the next refresh. This is a sessio-local declutter list only — the transcript files are never touched, so `claude --resume` still works and Claude's own cleanup still applies.
 - **Live refresh** — the list updates every 2s, so a session you're actively running floats to the top with a dot (green `●` written in the last 5 min, orange `○` in the last 24h). A `◉` instead means a `claude` process is attached to that session *right now* — every running session, including ones you started as a bare `claude`. sessio reads the registry Claude Code keeps at `~/.claude/sessions/<pid>.json` and cross-checks each row against `ps`, so a row left behind by a crash, or a pid since recycled, is not reported as running.
@@ -132,7 +132,7 @@ Missing sources are skipped. All three share the same 300-session browse cap.
 |---|---|
 | `↑` / `↓` | switch project |
 | `←` / `→` | move between session tabs (`→` reveals more) |
-| type | filter the selected tab by alias / title / project / first prompt (literal first, fuzzy if none; the newest 300 sessions) |
+| type | filter the newest 300 by alias, title, project, first prompt, branch, cwd, source or exact ref, within the selected tab |
 | `^w` / `⌥⌫` | delete the last word of the query |
 | `^u` / `⌘⌫` | clear the whole query |
 | `^f` | full-text search the current query across every transcript on disk, past the 300 too (needs ripgrep) |
@@ -159,7 +159,8 @@ issues, `^o` and `^n` are dashboard-only). A bare `sessions` still opens the das
 sessions ls                        # recent sessions, newest first (20; -n 0 for all)
 sessions ls --here --open          # unfinished work in this folder's project
 sessions ls --waiting              # running sessions blocked on you
-sessions find "login bug"          # rank by alias, title, project and first prompt
+sessions find "login bug"          # same metadata search as typing in the dashboard
+sessions find "fix/login" --source codex  # look for a branch among Codex sessions
 sessions find --text ECONNRESET    # search inside every transcript (needs rg)
 sessions show copilot:dddd4444     # recap, first and last prompt, last reply
 sessions tail codex:dddd4444 -n 5  # last five conversation entries, oldest first
@@ -199,7 +200,9 @@ sessions digest --host lansium     # what happened over there; `sessions --host 
   the request is still short. A complete short file has no warning. This is not a terminal
   screen: a waiting dialog need not be in the transcript.
 - **Filters** for `ls` and `find`: `-p`/`--project <name>`, `--here`, `--open`, `--running`,
-  `--waiting`, `--archived`, `-n`/`--limit <N>`.
+  `--waiting`, `--archived`, `-n`/`--limit <N>`, `--source <claude|copilot|codex>`.
+  `--source` selects the agent that wrote the session; `find --text --source codex` searches
+  only Codex conversations, including rollouts older than the browse cap.
 - **`--json`** on `ls`, `find` and `show` prints one JSON document with the state the dashboard
   shows: why a session is open, the process running it and what it is doing, whether it is
   archived, and the transcript's path. `show --json` adds `tokens`

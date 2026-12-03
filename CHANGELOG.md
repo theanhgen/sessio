@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `find` and the dashboard filter now match branch, working directory and source. A complete
+  id or `source:id` ranks first, then an exact alias. `ls` and `find` accept `--source claude`,
+  `copilot` or `codex`; `find --text` can search just that agent's transcripts.
 - `sessions name <ref> "label"` sets a private alias; `sessions name <ref> --clear` removes it.
   The dashboard and `find` match both the alias and the native title. JSON session rows add
   `alias` without changing `title`, and the agent's own files stay untouched.

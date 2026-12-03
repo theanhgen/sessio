@@ -60,8 +60,10 @@ Running detection, reply, follow and kill are Claude-only.
 USAGE:
   sessions                          browse and resume (interactive)
   sessions ls [filters]             list sessions, newest first
-  sessions find <text> [filters]    rank by title, alias, project and first prompt
-  sessions find --text <term>       search inside every transcript (needs rg)
+  sessions find <text> [filters]    match alias, title, project, first prompt, branch,
+                                    cwd or source; exact id/ref and alias rank first
+  sessions find --text <term> [filters]
+                                    search conversations on disk, past the browse cap (needs rg)
   sessions show <ref> [--json]      recap, first and last prompt, and the last reply
   sessions tail <ref> [-n N] [--json]
                                     last {DEFAULT_LIMIT} conversation entries, oldest first;
@@ -106,6 +108,7 @@ FILTERS (ls, find):
   -p, --project <name>   one project       --here       the project of this folder
   --open                 unfinished work   --running    a claude is attached now
   --waiting              waiting on you    --archived   archived sessions only
+  --source <agent>       only claude, copilot or codex
   -n, --limit <N>        default {DEFAULT_LIMIT}, 0 for all
   --json                 one JSON array, for scripts and agents
   --host <name>          read a pulled machine instead of this one (ls, find,
@@ -209,6 +212,7 @@ fn dispatch(cmd: &str, o: &Opts) -> Result<(), Fail> {
 struct Opts {
     args: Vec<String>,
     project: Option<String>,
+    source: Option<Source>,
     limit: Option<usize>,
     here: bool,
     open: bool,
@@ -228,7 +232,16 @@ struct Opts {
 }
 
 const LIST_FLAGS: &[&str] = &[
-    "--project", "--here", "--open", "--running", "--waiting", "--archived", "--limit", "--json", "--host",
+    "--project",
+    "--source",
+    "--here",
+    "--open",
+    "--running",
+    "--waiting",
+    "--archived",
+    "--limit",
+    "--json",
+    "--host",
 ];
 
 /// The commands that only read, and so may read another machine's copy.
@@ -287,7 +300,10 @@ fn parse(cmd: &str, raw: &[String]) -> Result<Opts, Fail> {
             let hint = if cmd == "reply" { " (a message starting with '-' goes after `--`)" } else { "" };
             return Err(usage_err(format!("{cmd}: unknown option '{name}'{hint}")));
         }
-        let takes_value = matches!(flag, "--project" | "--limit" | "--host" | "--since" | "--days");
+        let takes_value = matches!(
+            flag,
+            "--project" | "--source" | "--limit" | "--host" | "--since" | "--days"
+        );
         if inline.is_some() && !takes_value {
             return Err(usage_err(format!("{flag} takes no value")));
         }
@@ -301,6 +317,12 @@ fn parse(cmd: &str, raw: &[String]) -> Result<Opts, Fail> {
         };
         match flag {
             "--project" => o.project = Some(value),
+            "--source" => {
+                if o.source.is_some() {
+                    return Err(usage_err("--source takes one agent"));
+                }
+                o.source = Some(parse_source(&value)?);
+            }
             "--limit" => {
                 o.limit = Some(value.parse().map_err(|_| usage_err("--limit takes a number"))?)
             }
@@ -322,6 +344,17 @@ fn parse(cmd: &str, raw: &[String]) -> Result<Opts, Fail> {
         }
     }
     Ok(o)
+}
+
+fn parse_source(name: &str) -> Result<Source, Fail> {
+    [Source::Claude, Source::Copilot, Source::Codex]
+        .into_iter()
+        .find(|s| s.as_str() == name)
+        .ok_or_else(|| {
+            usage_err(format!(
+                "unknown session source '{name}' (claude, copilot or codex)"
+            ))
+        })
 }
 
 // ---------- loading ----------
@@ -387,17 +420,7 @@ impl Catalog {
 
     fn resolve(&self, arg: &str) -> Result<&discover::Row, Fail> {
         let (source, id) = match arg.split_once(':') {
-            Some((name, id)) => {
-                let source = [Source::Claude, Source::Copilot, Source::Codex]
-                    .into_iter()
-                    .find(|s| s.as_str() == name)
-                    .ok_or_else(|| {
-                        usage_err(format!(
-                            "unknown session source '{name}' (claude, copilot or codex)"
-                        ))
-                    })?;
-                (Some(source), id)
-            }
+            Some((name, id)) => (Some(parse_source(name)?), id),
             None => (None, arg),
         };
         if id.is_empty() {
@@ -498,7 +521,7 @@ fn list(o: &Opts, query: Option<&str>) -> Result<(), Fail> {
                 )));
             }
             Some(
-                search::content_search(q, &search::roots())
+                search::content_search(q, &search::roots_for(o.source))
                     .map_err(|e| err(format!("full-text search failed: {e}")))?,
             )
         }
@@ -515,6 +538,7 @@ fn list(o: &Opts, query: Option<&str>) -> Result<(), Fail> {
             let it = &w.items[i];
             let live = it.live(&w.live);
             w.archived(it) == o.archived
+                && o.source.is_none_or(|s| it.source == s)
                 && project.as_ref().is_none_or(|p| it.project == *p)
                 && (!o.open || it.open)
                 && (!o.running || live.is_some())
@@ -523,9 +547,7 @@ fn list(o: &Opts, query: Option<&str>) -> Result<(), Fail> {
         })
         .collect();
     if let (Some(q), None) = (query, &hits) {
-        let pairs: Vec<(&str, i64)> =
-            idx.iter().map(|&i| (w.items[i].hay.as_str(), w.items[i].mtime)).collect();
-        idx = rank::rank(&pairs, q).into_iter().map(|p| idx[p]).collect();
+        idx = rank::sessions(&w.items, idx, q).0;
     }
     let limit = o.limit.unwrap_or(DEFAULT_LIMIT);
     if limit > 0 {

@@ -401,7 +401,7 @@ The demo needs JavaScript. Everything else on this page does not.</noscript></pr
         <h3><span class="i" aria-hidden="true">1</span>Find the session</h3>
         <p>Projects run down the left with how many sessions each has (last 24h, all); the sessions in one are tabs across the top.</p>
         <ul>
-          <li><b>Type to filter</b> the newest 300 by alias, native title, project or first prompt — literal matches first, fuzzy if none, and it says which. A <code>/rename</code> near the end of a Claude transcript is searchable before you open its preview.</li>
+          <li><b>Type to filter</b> the newest 300 by alias, native title, project, first prompt, branch, working directory or source. An exact id or qualified ref ranks first, then an exact alias. Fuzzy matches appear only when nothing matches literally. A <code>/rename</code> near the end of a Claude transcript is searchable before you open its preview.</li>
           <li><b><kbd>^f</kbd> searches the text</b> of every transcript on disk, older ones included (needs ripgrep).</li>
           <li><b>⏸ open</b> collects unfinished work; <b>◆ waiting</b> appears while a running session is stopped on a question or permission prompt.</li>
           <li><b><kbd>^a</kbd> archives</b> what you are done with; a session you work in again comes back on its own.</li>
@@ -440,7 +440,7 @@ The demo needs JavaScript. Everything else on this page does not.</noscript></pr
     <div class="two">
 <pre class="code" tabindex="0" role="region" aria-label="Command examples"><span class="p">$ </span>sessions ls --waiting          <span class="c"># blocked on you</span>
 <span class="p">$ </span>sessions ls --here --open      <span class="c"># unfinished, this folder</span>
-<span class="p">$ </span>sessions find "login bug"
+<span class="p">$ </span>sessions find "fix/login" --source codex
 <span class="p">$ </span>sessions find --text ECONNRESET
 <span class="p">$ </span>sessions show copilot:dddd4444 --json
 <span class="p">$ </span>sessions tail codex:dddd4444 -n 5 --json
@@ -455,7 +455,7 @@ The demo needs JavaScript. Everything else on this page does not.</noscript></pr
         <ul class="plain">
           <li><b>Session refs</b> look like <code>claude:&lt;id&gt;</code>, <code>copilot:&lt;id&gt;</code> or <code>codex:&lt;id&gt;</code>. A unique prefix still works. Copy the abbreviation from <code>ls</code> or the full <code>ref</code> from JSON; for a pulled copy, pass its <code>--host</code> too.</li>
           <li><b>Private aliases.</b> <code>name</code> labels a local session without editing its transcript. Search by either name; JSON keeps the native <code>title</code> and adds <code>alias</code>. Use <code>sessions name &lt;ref&gt; --clear</code> to remove the label.</li>
-          <li><b>Filters</b> for <code>ls</code> and <code>find</code>: <code>--project</code>, <code>--here</code>, <code>--open</code>, <code>--running</code>, <code>--waiting</code>, <code>--archived</code>, <code>--limit</code>.</li>
+          <li><b>Filters</b> for <code>ls</code> and <code>find</code>: <code>--project</code>, <code>--here</code>, <code>--open</code>, <code>--running</code>, <code>--waiting</code>, <code>--archived</code>, <code>--limit</code>. Use <code>--source claude</code>, <code>copilot</code> or <code>codex</code> to select one agent, including for <code>find --text</code>.</li>
           <li><b><code>tail</code></b> shows who spoke and when, oldest first. Consecutive tool calls share one entry. It reads back as needed, up to 16 MiB, for a saved or running session or a pulled copy with <code>--host</code>. It never attaches to a terminal.</li>
           <li><b><code>reply --json</code></b> sends one paid Claude turn. It returns the full <code>ref</code>, an <code>answered</code> outcome and the answer. If Claude started but no answer came back, the outcome is <code>unknown</code>, the answer is <code>null</code> and the command exits <code>1</code>. Inspect <code>sessions tail &lt;ref&gt;</code> before considering another send; sessio never resends automatically.</li>
           <li><b><code>--json</code></b> on <code>ls</code>, <code>find</code> and <code>show</code>: why a session is open, the process running it, whether it is archived, its transcript path; <code>show</code> adds token totals. <code>kill</code> and <code>layout show</code> take it too.</li>
@@ -480,7 +480,7 @@ The demo needs JavaScript. Everything else on this page does not.</noscript></pr
       <tbody>
       <tr><td class="k"><kbd>↑</kbd> <kbd>↓</kbd></td><td>Switch project</td></tr>
       <tr><td class="k"><kbd>←</kbd> <kbd>→</kbd></td><td>Move between session tabs (<kbd>→</kbd> reveals more)</td></tr>
-      <tr><td class="k">type</td><td>Filter the selected tab by alias, title, project or first prompt — literal first, fuzzy if none, among the newest 300</td></tr>
+      <tr><td class="k">type</td><td>Filter the selected tab by alias, title, project, first prompt, branch, cwd, source or exact ref — literal first, fuzzy if none, among the newest 300</td></tr>
       <tr><td class="k"><kbd>^w</kbd> <kbd>⌥⌫</kbd></td><td>Delete the last word of the query</td></tr>
       <tr><td class="k"><kbd>^u</kbd> <kbd>⌘⌫</kbd></td><td>Clear the whole query</td></tr>
       <tr><td class="k"><kbd>^f</kbd></td><td>Search the text of every transcript on disk for the query (needs ripgrep); <kbd>esc</kbd> goes back to filtering</td></tr>

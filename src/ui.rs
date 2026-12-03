@@ -135,7 +135,7 @@ enum QueryState {
     NoSessions,
     /// Browsing a tab with no query.
     Browse,
-    /// Filtering the tab by title, alias, project and first prompt.
+    /// Filtering the selected tab by session metadata.
     Filter { n: usize, fuzzy: bool },
     /// `^f` is running.
     Searching,
@@ -319,11 +319,9 @@ impl App {
         if let Some(d) = &self.deep {
             idx.retain(|&i| d.keys.contains(&self.items[i].key));
         } else if !self.q.is_empty() {
-            let pairs: Vec<(&str, i64)> =
-                idx.iter().map(|&i| (self.items[i].hay.as_str(), self.items[i].mtime)).collect();
-            let (order, kind) = crate::rank::rank_kind(&pairs, &self.q);
+            let (order, kind) = crate::rank::sessions(&self.items, idx, &self.q);
             fuzzy = kind == crate::rank::Kind::Fuzzy;
-            idx = order.into_iter().map(|p| idx[p]).collect();
+            idx = order;
         }
         (idx, fuzzy)
     }
@@ -2285,7 +2283,7 @@ fn empty_state(app: &App, state: &QueryState) -> (String, Vec<String>) {
             (
                 format!("nothing in {tab} matches \"{q}\""),
                 vec![
-                    format!("filtering checks titles, aliases, projects and first prompts of the newest {cap}"),
+                    format!("newest {cap}: alias, title, project, first prompt, branch, cwd, source or exact ref"),
                     text,
                     "^w drops a word · ^u clears the query".into(),
                 ],
@@ -3349,7 +3347,7 @@ fn help_lines(cols: usize, rows: usize) -> Vec<Line<'static>> {
         Line::from(vec![
             Span::styled(format!("{:<7}", "type"), key),
             Span::raw(format!(
-                "filter newest {} by alias/title/project/prompt · ^w ⌥⌫ word · ^u ⌘⌫ all",
+                "filter newest {}: alias/title/project/prompt/branch/cwd/source/exact ref",
                 crate::discover::CAP
             )),
         ]),
@@ -3359,13 +3357,11 @@ fn help_lines(cols: usize, rows: usize) -> Vec<Line<'static>> {
     v.push(Line::from(vec![
         Span::styled(format!("{:<7}", "^f"), key),
         if cfg!(target_arch = "wasm32") || rg_found() {
-            Span::raw(format!(
-                "full-text search of every transcript on disk, past the newest {} too",
-                crate::discover::CAP
-            ))
+            Span::raw("search every transcript on disk")
         } else {
-            Span::raw(format!("full-text search, needs ripgrep: {}", search::INSTALL_HINT))
+            Span::raw(format!("needs ripgrep: {}", search::INSTALL_HINT))
         },
+        Span::raw(" · ^w ⌥⌫ drop word · ^u ⌘⌫ clear query"),
     ]));
     v.extend([
         k("^a", "archive / unarchive (a session you work in again comes back)"),
@@ -5696,6 +5692,26 @@ mod tests {
             app.q = q.into();
             assert_eq!(app.view(), [0]);
         }
+    }
+
+    #[test]
+    fn a_metadata_refresh_reranks_without_changing_the_selected_session() {
+        let mut app = fixture(&[ALL_TAB, "project"]);
+        app.items.truncate(2);
+        app.items[0].branch = Some("topic/Violet".into());
+        app.items[1].cwd = Some("/work/Violet/project".into());
+        app.q = "violet".into();
+        let (before, fuzzy) = app.view_ranked();
+        assert_eq!(before.len(), 2);
+        assert!(!fuzzy);
+        let selected = before[0];
+        let other = before[1];
+        let mut fresh = app.items.clone();
+        fresh[other].alias = Some("VIOLET".into());
+        fresh[other].rebuild_hay();
+        absorb_items(&mut app, fresh);
+        assert_eq!(app.view(), [other, selected]);
+        assert_eq!(app.selected(), Some(selected));
     }
 
     #[test]

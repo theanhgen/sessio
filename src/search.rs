@@ -37,14 +37,24 @@ pub fn rg_path() -> Option<&'static str> {
 
 /// Search local transcript roots, or solely the selected host's pulled Claude projects.
 pub fn roots() -> Vec<PathBuf> {
-    if crate::discover::host().is_some() {
-        return vec![crate::discover::projects_root()];
+    roots_for(None)
+}
+
+pub fn roots_for(source: Option<crate::discover::Source>) -> Vec<PathBuf> {
+    use crate::discover::Source;
+    let mut roots = Vec::new();
+    if source.is_none_or(|s| s == Source::Claude) {
+        roots.push(crate::discover::projects_root());
     }
-    vec![
-        crate::discover::projects_root(),
-        crate::copilot::root(),
-        crate::codex::home().join("sessions"),
-    ]
+    if crate::discover::host().is_none() {
+        if source.is_none_or(|s| s == Source::Copilot) {
+            roots.push(crate::copilot::root());
+        }
+        if source.is_none_or(|s| s == Source::Codex) {
+            roots.push(crate::codex::home().join("sessions"));
+        }
+    }
+    roots
 }
 
 /// What to install when `rg` is missing. The one place the hint is spelled, so the dashboard,

@@ -748,6 +748,101 @@ fn find_ranks_titles_and_text_search_reads_the_bodies() {
 }
 
 #[test]
+fn find_matches_recorded_metadata_and_ranks_identity_before_prose() {
+    let f = Fixture::new("metadata");
+    with_copilot(&f);
+    rollout(
+        &f,
+        "01",
+        D,
+        &[
+            json!({"type":"session_meta","payload":{"cwd":"/sample/worktrees/Blue/alpha","git":{"branch":"topic/Violet"}}}),
+            codex_message("user", "input_text", "Read the sample"),
+        ],
+    );
+
+    for query in ["worktrees/blue", "TOPIC/violet", "codex"] {
+        let rows = f.json(&["find", query, "--json"]);
+        assert_eq!(rows.as_array().unwrap().len(), 1, "{query}");
+        assert_eq!(rows[0]["ref"], format!("codex:{D}"));
+    }
+
+    f.ok(&["name", B, "Alpha"]);
+    assert_eq!(
+        f.ids(&["find", "ALPHA", "-n", "1", "--json"]),
+        [B],
+        "an exact alias beats a literal project name, even on a newer session"
+    );
+    let reference = format!("copilot:{D}");
+    f.ok(&["name", A, &reference]);
+    let rows = f.json(&["find", &reference, "--json"]);
+    assert_eq!(rows.as_array().unwrap().len(), 2);
+    assert_eq!(
+        rows[0]["ref"], reference,
+        "a label cannot outrank the real ref"
+    );
+    assert_eq!(rows[1]["id"], A);
+    assert_eq!(
+        f.ids(&["find", D, "--json"]),
+        [D, D, A],
+        "both owners of the complete native id precede a text mention"
+    );
+    assert!(
+        f.ids(&["find", "cccc3333", "--json"]).is_empty(),
+        "ids are not added to the substring or fuzzy haystack"
+    );
+    let alpha = f.work("alpha");
+    f.transcript(
+        &reference,
+        &alpha,
+        0,
+        &[user("Another session", &alpha, "2026-01-01T10:00:00Z")],
+    );
+    assert_eq!(
+        f.json(&["find", &reference, "-n", "1", "--json"])[0]["ref"],
+        reference,
+        "a native id containing a colon cannot shadow another session's qualified ref"
+    );
+}
+
+#[test]
+fn source_is_a_strict_composable_filter_for_lists_and_both_search_modes() {
+    let f = Fixture::new("source-filter");
+    with_copilot(&f);
+    assert_eq!(
+        f.ids(&["ls", "--source=claude", "-p", "alpha", "--json"]),
+        [A, C]
+    );
+    assert_eq!(
+        f.ids(&["find", "alpha", "--source", "copilot", "--json"]),
+        [D]
+    );
+    assert!(f.ids(&["ls", "--source", "codex", "--json"]).is_empty());
+    if sessio::search::rg_path().is_some() {
+        assert_eq!(
+            f.ids(&["find", "--text", "lexer", "--source", "copilot", "--json"]),
+            [D]
+        );
+        assert!(f
+            .ids(&["find", "--text", "lexer", "--source", "claude", "--json"])
+            .is_empty());
+        assert!(
+            f.ids(&["find", "--text", "feat", "--source", "copilot", "--json"])
+                .is_empty(),
+            "a metadata-only branch never becomes a conversation hit"
+        );
+    }
+    for args in [
+        &["ls", "--source"][..],
+        &["find", "x", "--source=other"],
+        &["ls", "--source=claude", "--source=copilot"],
+        &["show", A, "--source=claude"],
+    ] {
+        assert_eq!(f.run(args).status.code(), Some(2), "{args:?}");
+    }
+}
+
+#[test]
 fn ls_and_find_use_the_last_late_rename_without_opening_the_session() {
     let f = Fixture::new("late-rename");
     late_rename::write(&f.root.join("claude/projects"), D);
