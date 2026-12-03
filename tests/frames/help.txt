@@ -12,10 +12,10 @@ type   filter newest 300: alias/title/project/prompt/branch…
        by tty; otherwise says its pid · tty. ↵ again opens…
 ^o     resume in a new Ghostty window, keeping sessio open…
 ^n     new session in its folder: a new Ghostty window, els…
-^k     end a running session idle over 48h; ^k again to con…
+^k     end idle >48h; confirm with ^k. Background: use clau…
 ? esc  this help · esc leaves ^f text search, otherwise qui…
 
-process    ◆ waiting  stopped on a question or permission p…
+process    ◆ waiting  question or permission prompt; backgr…
 … a taller window shows the rest · any key closes
 === 80x24 ===
 sessio — keys and marks · any key closes
@@ -31,13 +31,13 @@ type   filter newest 300: alias/title/project/prompt/branch/cwd/source/exact ref
        by tty; otherwise says its pid · tty. ↵ again opens a second copy
 ^o     resume in a new Ghostty window, keeping sessio open (same guard)
 ^n     new session in its folder: a new Ghostty window, else replaces sessio
-^k     end a running session idle over 48h; ^k again to confirm
+^k     end idle >48h; confirm with ^k. Background: use claude agents
 ? esc  this help · esc leaves ^f text search, otherwise quits · ^c quits
 
-process    ◆ waiting  stopped on a question or permission prompt: your move
-           ◉ running  a claude is attached, busy or idle (preview: pid · tty)
+process    ◆ waiting  question or permission prompt; background: see the reason
+           ◉ running  attached claude or background job (↵: claude agents)
            stale      running but idle for over 48h; ^k can end it
-transcript ● ○        written in the last 5 min / 24 h; not running
+transcript ● ○        written in the last 5 min / 24 h; not proof of running
 unfinished ▶          your prompt got no reply · its recap says your move ·
                       Claude asked or proposed next (for 3 days) · uncommitted
                       changes in its folder (git WIP, newest session there)
@@ -56,13 +56,13 @@ type   filter newest 300: alias/title/project/prompt/branch/cwd/source/exact ref
        by tty; otherwise says its pid · tty. ↵ again opens a second copy
 ^o     resume in a new Ghostty window, keeping sessio open (same guard)
 ^n     new session in its folder: a new Ghostty window, else replaces sessio
-^k     end a running session idle over 48h; ^k again to confirm
+^k     end idle >48h; confirm with ^k. Background: use claude agents
 ? esc  this help · esc leaves ^f text search, otherwise quits · ^c quits
 
-process    ◆ waiting  stopped on a question or permission prompt: your move
-           ◉ running  a claude is attached, busy or idle (preview: pid · tty)
+process    ◆ waiting  question or permission prompt; background: see the reason
+           ◉ running  attached claude or background job (↵: claude agents)
            stale      running but idle for over 48h; ^k can end it
-transcript ● ○        written in the last 5 min / 24 h; not running
+transcript ● ○        written in the last 5 min / 24 h; not proof of running
 unfinished ▶          your prompt got no reply · its recap says your move ·
                       Claude asked or proposed next (for 3 days) · uncommitted
                       changes in its folder (git WIP, newest session there)
@@ -81,13 +81,13 @@ type   filter newest 300: alias/title/project/prompt/branch/cwd/source/exact ref
        by tty; otherwise says its pid · tty. ↵ again opens a second copy
 ^o     resume in a new Ghostty window, keeping sessio open (same guard)
 ^n     new session in its folder: a new Ghostty window, else replaces sessio
-^k     end a running session idle over 48h; ^k again to confirm
+^k     end idle >48h; confirm with ^k. Background: use claude agents
 ? esc  this help · esc leaves ^f text search, otherwise quits · ^c quits
 
-process    ◆ waiting  stopped on a question or permission prompt: your move
-           ◉ running  a claude is attached, busy or idle (preview: pid · tty)
+process    ◆ waiting  question or permission prompt; background: see the reason
+           ◉ running  attached claude or background job (↵: claude agents)
            stale      running but idle for over 48h; ^k can end it
-transcript ● ○        written in the last 5 min / 24 h; not running
+transcript ● ○        written in the last 5 min / 24 h; not proof of running
 unfinished ▶          your prompt got no reply · its recap says your move ·
                       Claude asked or proposed next (for 3 days) · uncommitted
                       changes in its folder (git WIP, newest session there)

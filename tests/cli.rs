@@ -94,6 +94,7 @@ impl Fixture {
         let mut c = Command::new(env!("CARGO_BIN_EXE_sessio"));
         c.args(args)
             .env("CLAUDE_CONFIG_DIR", self.root.join("claude"))
+            .env_remove("SESSIO_AGENTS")
             // Never the real ~/.copilot, even for a developer who has set COPILOT_HOME.
             .env("COPILOT_HOME", self.root.join("copilot"))
             .env("CODEX_HOME", self.root.join("codex"))
@@ -156,6 +157,144 @@ fn cp_event(ty: &str, data: Value, ts: &str) -> Value {
 }
 
 const D: &str = "dddd4444-0000-4000-8000-000000000004";
+
+fn job(f: &Fixture, name: &str, record: Value) {
+    let dir = f.root.join("claude/jobs").join(name);
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("state.json"), record.to_string()).unwrap();
+}
+
+#[test]
+fn fresh_background_jobs_join_only_claude_transcripts_and_explain_waits() {
+    let f = Fixture::new("jobs");
+    let now = chrono::Utc::now().to_rfc3339();
+    with_copilot(&f);
+    job(
+        &f,
+        "a",
+        json!({"sessionId":A,"resumeSessionId":B,"updatedAt":now,"state":"blocked","needs":"Which\nsample?\u{0007}"}),
+    );
+    job(
+        &f,
+        "b",
+        json!({"sessionId":"unlisted","resumeSessionId":B,"updatedAt":now,"state":"blocked"}),
+    );
+    job(
+        &f,
+        "c",
+        json!({"sessionId":C,"updatedAt":now,"state":"running"}),
+    );
+    job(
+        &f,
+        "unmatched",
+        json!({"sessionId":D,"updatedAt":now,"state":"blocked"}),
+    );
+    let waiting = f.json(&["ls", "--waiting", "--json"]);
+    assert_eq!(waiting.as_array().unwrap().len(), 2);
+    assert_eq!(waiting[0]["id"], A);
+    assert_eq!(
+        waiting[0]["background"],
+        json!({"state":"blocked","waiting_for":"Which sample?"})
+    );
+    assert_eq!(
+        waiting[0]["running"],
+        Value::Null,
+        "a job cannot manufacture a pid"
+    );
+    assert_eq!(waiting[1]["id"], B);
+    assert_eq!(
+        waiting[1]["background"]["waiting_for"],
+        "reason not reported"
+    );
+    assert_eq!(f.ids(&["ls", "--running", "--json"]), [A, B, C]);
+    assert_eq!(
+        f.ids(&["ls", "--json"]),
+        [A, D, B, C],
+        "no metadata-only rows"
+    );
+    assert!(f.json(&["show", D, "--json"]).get("background").is_none());
+    assert!(f
+        .ok(&["show", A])
+        .contains("◆ waiting on you (background) · Which sample?"));
+    let off = f
+        .cmd(&["ls", "--waiting", "--json"])
+        .env("SESSIO_AGENTS", "0")
+        .output()
+        .unwrap();
+    assert!(off.status.success());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&off.stdout).unwrap(),
+        json!([])
+    );
+}
+
+#[test]
+fn job_age_and_newer_transcript_writes_override_a_blocked_record() {
+    let f = Fixture::new("jobs-expired");
+    age(&f, C, 10 * 86_400);
+    let now = chrono::Utc::now();
+    for (id, when) in [
+        (A, now - chrono::Duration::minutes(10)),
+        (C, now - chrono::Duration::days(8)),
+    ] {
+        job(
+            &f,
+            id,
+            json!({"sessionId":id,"updatedAt":when.to_rfc3339(),"state":"blocked"}),
+        );
+    }
+    job(
+        &f,
+        B,
+        json!({"sessionId":B,"updatedAt":"unreadable","state":"running"}),
+    );
+    assert!(f.ids(&["ls", "--running", "--json"]).is_empty());
+    for id in [A, B, C] {
+        assert!(f.json(&["show", id, "--json"]).get("background").is_none());
+        assert!(f.ok(&["resume", id, "--print"]).contains("--resume"));
+    }
+}
+
+#[test]
+fn other_background_states_have_no_live_mark_and_cannot_be_resumed_or_signalled() {
+    let f = Fixture::new("jobs-managed");
+    let now = chrono::Utc::now().to_rfc3339();
+    age(&f, A, 3 * 86_400);
+    let mut decoy = Decoy::start(&f, A, "idle");
+    for (id, state) in [(A, "failed"), (B, "done"), (C, "paused")] {
+        job(
+            &f,
+            id,
+            json!({"sessionId":id,"updatedAt":now,"state":state}),
+        );
+        assert!(f
+            .ok(&["show", id])
+            .contains(&format!("{state} (background)")));
+        assert_eq!(f.ok(&["resume", "--print", id]).trim(), "claude agents");
+    }
+    assert!(f.ids(&["ls", "--running", "--json"]).is_empty());
+    for (args, reason) in [
+        (vec!["resume", "--force", A], "open it with: claude agents"),
+        (
+            vec!["reply", "--json", A, "sample"],
+            "open it with: claude agents",
+        ),
+        (vec!["kill", "--json", A], "managed by claude agents"),
+    ] {
+        let out = f
+            .cmd(&args)
+            .env("PATH", f.fake_claude("exit 99"))
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(1));
+        assert!(
+            out.stdout.is_empty() && stderr(&out).contains(reason),
+            "{}",
+            stderr(&out)
+        );
+    }
+    assert!(decoy.running());
+}
 
 /// Adds D: a Copilot session in `alpha`, between A and B in age.
 fn with_copilot(f: &Fixture) {
@@ -1076,6 +1215,11 @@ fn a_pulled_ref_resolves_only_in_the_named_copy() {
         "2026-01-01T10:00:00Z",
     );
     fs::write(projects.join(format!("{A}.jsonl")), format!("{line}\n")).unwrap();
+    job(
+        &f,
+        "local",
+        json!({"sessionId":A,"updatedAt":chrono::Utc::now().to_rfc3339(),"state":"running"}),
+    );
     let _decoy = Decoy::start(&f, A, "busy");
     let reference = format!("claude:{A}");
     f.ok(&["name", &reference, "Local notebook"]);
@@ -1091,7 +1235,9 @@ fn a_pulled_ref_resolves_only_in_the_named_copy() {
     assert_eq!(copy["host"], "sample-peer");
     assert_eq!(copy["first_prompt"], "copied sample");
     assert!(copy["running"].is_null());
+    assert!(copy.get("background").is_none());
     let local = f.json(&["show", &reference, "--json"]);
+    assert_eq!(local["background"]["state"], "running");
     assert_eq!(local["alias"], "Local notebook");
     assert!(local.get("host").is_none());
     assert_ne!(local["first_prompt"], copy["first_prompt"]);
@@ -1411,7 +1557,11 @@ fn kill_refuses_anything_but_a_stale_idle_session() {
     // Not running at all.
     let o = f.run(&["kill", "aaaa1"]);
     assert_eq!(o.status.code(), Some(1));
-    assert!(stderr(&o).contains("not running"), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("no running process observed"),
+        "{}",
+        stderr(&o)
+    );
 
     // Running, but written to two hours ago.
     let mut recent = Decoy::start(&f, C, "idle");

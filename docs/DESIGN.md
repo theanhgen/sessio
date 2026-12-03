@@ -129,10 +129,10 @@ glyphs are pairwise distinct.
 | Glyph | Word | Where | Meaning | Role |
 |---|---|---|---|---|
 | `◆` | waiting | dot, `◆ waiting` tab, key bar `◆ N waiting on you`, preview `◆ waiting on you · <what for> · pid · tty` | a running session is stopped on a question or permission prompt | attention, bold |
-| `◉` | running | dot, preview `◉ running · busy · pid · tty` (or `idle`, or whatever status the registry reports) | a `claude` process is attached right now | running |
-| `●` | active | dot, preview `● active · 2m ago · not running` | transcript written in the last 5 minutes, nothing attached | running |
-| `○` | recent | dot, preview `○ recently updated · 3h ago · not running` | written in the last 24 hours, nothing attached | recent |
-| (none) | — | dot, preview `updated 3d ago · not running` | older than 24 hours | — |
+| `◉` | running | dot, preview `◉ running · busy · pid · tty` or `◉ running (background)` | an attached process or a fresh job reporting `running` | running |
+| `●` | active | dot, preview `● active · 2m ago · live status not observed` | transcript written in the last 5 minutes | running |
+| `○` | recent | dot, preview `○ recently updated · 3h ago · live status not observed` | written in the last 24 hours | recent |
+| (none) | — | dot, preview `updated 3d ago · live status not observed` | older than 24 hours | — |
 | `▶` | unfinished | tab mark, preview `▶ unfinished · <reason>` | the reason (`open_reason`): `your prompt got no reply`, `recap says your move`, `Claude asked / proposed next` (only for 3 days), `uncommitted changes` (git WIP, on the folder's newest session) | attention |
 | `⏸` | open | tab `⏸ open` | the collection of unfinished sessions | dim / selection |
 | `🗄` | archived | tab `🗄️ archived` (with U+FE0F: terminals draw `🗄` two cells wide, and only that form measures as two), preview line | hidden locally by `^a`; comes back when written to again | dim |
@@ -140,7 +140,7 @@ glyphs are pairwise distinct.
 | `copilot` | — | tab and preview tag | written by GitHub Copilot CLI | agent tag |
 | `codex` | — | tab and preview tag | Codex rollout; `codex · via claude` for `session_meta.payload.originator == "Claude Code"` | agent tag |
 | `stale` | stale | preview `◉ running · stale · idle Nd · pid · tty`, key bar `^k end-stale` | running but idle for more than 48 hours; `^k` can end it | dim |
-| `◌` | ended | follow header | the followed session stopped running | attention |
+| `◌` | follow paused | follow header | no running state observed; keep the last tail | attention |
 | `⏳` | sending | tab mark, preview `⏳ sending "…"`, pending feedback | a `^r` reply is on its way to this session | primary text |
 | `✓` | contains | preview `✓ contains "…"` | matched a `^f` content search | attention |
 | `⚑` | issues | preview line, `^g` list | open GitHub issues for the folder's repo | attention / dim |
@@ -151,9 +151,20 @@ The waiting dot outranks running, which outranks recency: a session shows one do
 
 The preview says the highlighted session's state in words, on fixed rows: the row under the title
 (`CHROME + 2`) is always the state, and an unfinished session's `▶ unfinished · <reason>` is always
-the row after it. Exactly one of waiting on you, running, active, recently updated or not running, then
-the pid and tty of a process. Process presence and transcript recency stay apart: a transcript
-written a minute ago with nothing attached says `not running`, and a stale process says `running`.
+the row after it. State the observed process, job, or transcript age. Only a process has a pid
+and tty. A transcript written a minute ago with no live evidence says `live status not observed`.
+
+**Background jobs:** read local `jobs/*/state.json` under the Claude config directory. Cache the
+parse by path and mtime; recheck freshness and transcript identity every refresh. Join `sessionId`
+to a Claude transcript, falling back to `resumeSessionId` if the primary transcript is absent.
+Ignore unmatched records, invalid timestamps, reports older than seven days or predating a
+transcript write. Never create a job-only row or inspect local jobs for a pulled host.
+The newest applicable report controls the mark: `blocked` means `◆ waiting on you (background)`
+with `needs` or `reason not reported`, `running` means `◉`, and `failed` means
+`✗ failed (background)` in the preview only. Other states are words only. The same wait feeds
+the tab, count, notification and CLI filters. Job notifications have no tty to focus. The JSON
+`background` field is separate from the existing PID-bearing `running` field. No agent command
+is run to observe a job; `SESSIO_AGENTS=0` disables this read.
 
 - The parts are joined by ` · ` and **wrap between parts**, continuation rows indented two
   columns, so a narrow window keeps the pid and tty (the route to the running window) instead of
@@ -168,7 +179,7 @@ written a minute ago with nothing attached says `not running`, and a stale proce
 ### Help overlay
 
 `?` shows the keys, then the status legend grouped by what each mark is evidence of: **process**
-(`◆ waiting`, `◉ running`, `stale`), **transcript** (`●` `○`, not running), **unfinished** (`▶`
+(`◆ waiting`, `◉ running`, including job reports; `stale` for processes), **transcript** (`●` `○`, age only), **unfinished** (`▶`
 and its four reasons) and **agent** (`copilot`, `codex`). It fits 80x24; a shorter window ends on
 `… a taller window shows the rest`. The `↵` line says what happens on a running session under
 Ghostty (switch to its terminal by tty) and elsewhere (say its pid · tty); it must not promise to
@@ -191,12 +202,12 @@ Verified against `handle_key` and `compose_key` in `src/ui.rs`.
 | `^r` | reply without opening (first press warns it spends tokens; Claude only; refused while running or while a reply to it is in flight; restores a failed reply's text). CLI: `sessions reply --json` returns the answer |
 | `⇥`, `^e` | give the latest reply more room (hide the first / last prompts), or back |
 | `PgUp` `PgDn` | scroll the latest reply a page (its window's height less one line); nothing else moves |
-| `↵` | resume here; on a running session switch to its window under Ghostty, else say where and require a second `↵` |
+| `↵` | resume here; on an attached session switch under Ghostty, else say where and require a second `↵`. Background: `open it with: claude agents`, never arm a second press |
 | `^o` | resume in a new Ghostty window, keeping sessio open (same running guard as `↵`) |
 | `^n` | new session in the highlighted session's folder (new window under Ghostty) |
 | `^t` | follow / unfollow a running Claude session's tail, read-only; `sessions tail <ref>` reads any source once |
 | `^g` | show / hide the folder's GitHub issues; `↵` opens one, `esc` or `^g` goes back |
-| `^k` | end a running session idle > 48h; a second `^k` on the same pid confirms |
+| `^k` | end a running session idle > 48h; a second `^k` on the same pid confirms. Refuse any background state: `managed by claude agents` |
 | `?` | help; any key closes it |
 | `esc` | leave the `^f` text search (results, a search still running, or a failed one), otherwise quit (in the composer: discard the draft) |
 | `^c` | quit, from anywhere except the composer |

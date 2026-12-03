@@ -37,6 +37,7 @@ pub struct Item {
     pub dir: String,
     /// Which agent wrote it: decides how it is read, resumed and tagged.
     pub source: Source,
+    pub background: Option<crate::jobs::Background>,
     pub via_claude: bool,
     pub rollout: Option<Box<Detail>>,
 
@@ -77,6 +78,22 @@ impl Item {
         match self.source {
             Source::Claude => processes.get(&self.id),
             Source::Copilot | Source::Codex => None,
+        }
+    }
+
+    pub fn is_running(&self, processes: &crate::live::LiveMap) -> bool {
+        self.background
+            .as_ref()
+            .map_or_else(|| self.live(processes).is_some(), |j| j.running())
+    }
+
+    pub fn waiting_for<'a>(&'a self, processes: &'a crate::live::LiveMap) -> Option<&'a str> {
+        match &self.background {
+            Some(j) => j.waiting_for.as_deref(),
+            None => self
+                .live(processes)
+                .filter(|l| l.needs_you())
+                .map(|l| l.waiting_for.as_str()),
         }
     }
 
@@ -121,7 +138,10 @@ pub fn read_detail(source: Source, file: &Path) -> Detail {
 }
 
 pub fn load(extra: &[PathBuf]) -> Vec<Item> {
-    load_with(&discover::scan_all(), extra, false, &store::local_aliases())
+    let rows = discover::scan_all();
+    let mut items = load_with(&rows, extra, false, &store::local_aliases());
+    crate::jobs::annotate(&mut items, &rows);
+    items
 }
 
 /// `load` for a caller that runs once and exits: waits for the git checks instead of reading
@@ -178,6 +198,7 @@ fn load_with(rows: &[Row], extra: &[PathBuf], settle: bool, aliases: &Aliases) -
             let open_reason = if open { reason } else { None };
 
             Item {
+                background: None,
                 alias: aliases
                     .get(&row.source.qualified(&row.id))
                     .and_then(|label| store::alias_label(label))
@@ -576,6 +597,7 @@ mod tests {
     fn at(cwd: &str, project: &str) -> Item {
         Item {
             id: project.into(),
+            background: None,
             key: format!("{project}/{project}.jsonl"),
             file: PathBuf::new(),
             mtime: NOW,

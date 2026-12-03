@@ -68,6 +68,7 @@ fn item(n: usize, s: &S) -> Item {
     });
     let recap = s.recap.map(str::to_string);
     Item {
+        background: None,
         id: format!("{n:04}aaaa-0000-4000-8000-00000000000{}", n % 10),
         key: format!("key{n}"),
         file: PathBuf::from("/nonexistent/sessio-frames.jsonl"),
@@ -296,6 +297,24 @@ fn scenes() -> Vec<(&'static str, Scene)> {
         ("waiting", |_, _| {
             let mut app = standard();
             select_tab(&mut app, WAITING_TAB);
+            app
+        }),
+        ("background-blocked", |_, _| {
+            let mut app = app_of(&[S::new("sample", "check release tests", 20)]);
+            app.items[0].background = Some(crate::jobs::Background {
+                state: "blocked".into(),
+                waiting_for: Some("Which test suite?".into()),
+            });
+            app.rebuild_tabs();
+            select_tab(&mut app, WAITING_TAB);
+            app
+        }),
+        ("background-failed", |_, _| {
+            let mut app = app_of(&[S::new("sample", "check release tests", 20)]);
+            app.items[0].background = Some(crate::jobs::Background {
+                state: "failed".into(),
+                waiting_for: None,
+            });
             app
         }),
         ("running", |_, _| {

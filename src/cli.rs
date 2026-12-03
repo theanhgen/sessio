@@ -106,7 +106,7 @@ USAGE:
 
 FILTERS (ls, find):
   -p, --project <name>   one project       --here       the project of this folder
-  --open                 unfinished work   --running    a claude is attached now
+  --open                 unfinished work   --running    attached Claude or running/blocked job
   --waiting              waiting on you    --archived   archived sessions only
   --source <agent>       only claude, copilot or codex
   -n, --limit <N>        default {DEFAULT_LIMIT}, 0 for all
@@ -118,6 +118,8 @@ A <ref> is claude:<id>, copilot:<id> or codex:<id>. A unique id or prefix also w
 ls prints a safe abbreviation; JSON rows give the full ref. For a pulled row,
 pass its --host separately.
 Marks: ◆ waiting on you · ◉ running · ▶ unfinished
+Fresh background jobs join their Claude transcripts (SESSIO_AGENTS=0 disables).
+Blocked jobs show why; background sessions open with `claude agents`, not resume/reply/kill.
 
 KEYS (the dashboard; ? there explains each):
   ↑/↓ project · ←/→ session · type to filter · ^w/⌥⌫ word · ^u/⌘⌫ clear
@@ -372,7 +374,8 @@ impl World {
     }
 
     fn from_catalog(catalog: Catalog, extra: &[PathBuf]) -> Self {
-        let items = model::load_settled(&catalog.rows, extra, &store::local_aliases());
+        let mut items = model::load_settled(&catalog.rows, extra, &store::local_aliases());
+        sessio::jobs::annotate(&mut items, &catalog.rows);
         let mut archive = Archive::load();
         // What every dashboard refresh does: a session worked in since it was archived is back.
         archive.release_reactivated(
@@ -536,13 +539,12 @@ fn list(o: &Opts, query: Option<&str>) -> Result<(), Fail> {
     let mut idx: Vec<usize> = (0..w.items.len())
         .filter(|&i| {
             let it = &w.items[i];
-            let live = it.live(&w.live);
             w.archived(it) == o.archived
                 && o.source.is_none_or(|s| it.source == s)
                 && project.as_ref().is_none_or(|p| it.project == *p)
                 && (!o.open || it.open)
-                && (!o.running || live.is_some())
-                && (!o.waiting || live.is_some_and(|l| l.needs_you()))
+                && (!o.running || it.is_running(&w.live))
+                && (!o.waiting || it.waiting_for(&w.live).is_some())
                 && hits.as_ref().is_none_or(|h| h.contains(&it.key))
         })
         .collect();
@@ -616,11 +618,14 @@ fn rows_text(w: &World, idx: &[usize], width: usize) -> String {
 
 /// The one state worth a glyph, in the dashboard's order: waiting on you, running, unfinished.
 fn mark(w: &World, it: &Item) -> char {
-    match it.live(&w.live) {
-        Some(l) if l.needs_you() => '◆',
-        Some(_) => '◉',
-        None if it.open => '▶',
-        None => ' ',
+    if it.waiting_for(&w.live).is_some() {
+        '◆'
+    } else if it.is_running(&w.live) {
+        '◉'
+    } else if it.open {
+        '▶'
+    } else {
+        ' '
     }
 }
 
@@ -667,9 +672,27 @@ fn show(o: &Opts) -> Result<(), Fail> {
         field("branch", b);
     }
     let n = d.count;
-    field("updated", &format!("{} ago · {n} prompt{}", ui::ago(it.mtime), if n == 1 { "" } else { "s" }));
-    if let Some(l) = it.live(&w.live) {
-        let what = if l.needs_you() { "◆ waiting on you" } else { "◉ running" };
+    field(
+        "updated",
+        &format!(
+            "{} ago · {n} prompt{}",
+            ui::ago(it.mtime),
+            if n == 1 { "" } else { "s" }
+        ),
+    );
+    if let Some(job) = &it.background {
+        let mut status = job.label();
+        if let Some(why) = &job.waiting_for {
+            status.push_str(" · ");
+            status.push_str(why);
+        }
+        field("status", &status);
+    } else if let Some(l) = it.live(&w.live) {
+        let what = if l.needs_you() {
+            "◆ waiting on you"
+        } else {
+            "◉ running"
+        };
         field("status", &format!("{what} — {}", ui::running_where(l)));
     }
     if let Some(why) = it.open_why() {
@@ -1140,6 +1163,13 @@ fn local_time(ms: i64, now: i64) -> String {
 fn resume_cmd(o: &Opts) -> Result<(), Fail> {
     let (w, i) = session(one_ref(o, "resume")?)?;
     let it = &w.items[i];
+    if it.background.is_some() {
+        if o.print {
+            out("claude agents\n");
+            return Ok(());
+        }
+        return Err(err(sessio::jobs::OPEN));
+    }
     let cwd = it.cwd.as_deref().map(Path::new);
     let manual = resume::manual_command(cwd, it.source, &it.id);
     let running = it.live(&w.live);
@@ -1192,8 +1222,7 @@ fn layout_cmd(o: &Opts) -> Result<(), Fail> {
                 out(&format!("{}\n", serde_json::to_string_pretty(&l).expect("plain data")));
                 return Ok(());
             }
-            let live = sessio::live::scan();
-            let running = |id: &str| live.contains_key(id);
+            let guard = layout::resume_guard();
             let mut s = format!("saved {}\n", l.saved_at);
             for (wi, w) in l.windows.iter().enumerate() {
                 let on = w.space.map(|n| format!(" (Desktop {n})")).unwrap_or_default();
@@ -1204,7 +1233,7 @@ fn layout_cmd(o: &Opts) -> Result<(), Fail> {
                         s.push_str(&format!("  tab {}{mark}\n", ti + 1));
                     }
                     let indent = if w.tabs.len() > 1 { "    " } else { "  " };
-                    layout::describe(&layout::tree_for(t), &t.panes, &running, indent, &mut s);
+                    layout::describe(&layout::tree_for(t), &t.panes, &guard, indent, &mut s);
                 }
             }
             out(&s);
@@ -1241,6 +1270,9 @@ fn reply(o: &Opts) -> Result<(), Fail> {
         )));
     }
     // There is no safe way to put text into the stdin of a `claude` someone is sitting in front of.
+    if it.background.is_some() {
+        return Err(err(sessio::jobs::OPEN));
+    }
     if let Some(l) = it.live(&w.live) {
         return Err(err(format!("that session is running ({}) — answer it there", ui::running_where(l))));
     }
@@ -1385,6 +1417,9 @@ fn kill_cmd(o: &Opts) -> Result<(), Fail> {
             it.reference()
         )));
     }
+    if it.background.is_some() {
+        return Err(err(sessio::jobs::MANAGED));
+    }
     let live = it.live(&w.live);
     let v = sessio::kill::verdict(live, it.mtime, model::now_ms());
     if let Some(why) = v.refusal() {
@@ -1476,6 +1511,8 @@ struct SessionJson<'a> {
     open: bool,
     open_reason: Option<&'static str>,
     running: Option<RunningJson<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    background: Option<&'a sessio::jobs::Background>,
     archived: bool,
     first_prompt: Option<&'a str>,
     transcript: String,
@@ -1512,6 +1549,7 @@ fn session_json<'a>(w: &'a World, it: &'a Item, title: &'a str) -> SessionJson<'
             .unwrap_or_default(),
         open: it.open,
         open_reason: it.open_why(),
+        background: it.background.as_ref(),
         running: it.live(&w.live).map(|l| RunningJson {
             pid: l.pid,
             tty: some(&l.tty),

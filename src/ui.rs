@@ -104,7 +104,7 @@ struct Follow {
     file: PathBuf,
     /// `None` until the first read lands.
     entries: Option<Vec<Entry>>,
-    /// The session stopped running while it was followed. The tail stays on screen.
+    /// There is no longer evidence of a running session. The last tail stays on screen.
     ended: bool,
 }
 
@@ -525,6 +525,9 @@ impl App {
 
     /// Open the reply composer on the highlighted session, or say why it cannot be opened.
     fn begin_reply(&mut self) {
+        if self.refuse_background(crate::jobs::OPEN) {
+            return;
+        }
         let Some(i) = self.selected() else { return };
         let reference = self.items[i].reference();
         let who = target(self.items[i].display_name());
@@ -575,6 +578,11 @@ impl App {
         };
         let title = target(it.display_name());
         if it.source != Source::Claude {
+            return None;
+        }
+        if it.background.is_some() {
+            self.say(Tone::Warning, format!("{title}: {}", crate::jobs::OPEN));
+            self.draft = Some((reference.to_string(), body.to_string()));
             return None;
         }
         if let Some(live) = it.live(&self.live) {
@@ -644,7 +652,22 @@ impl App {
 
     /// Whether a `claude` on this session has stopped and wants something from you.
     fn is_waiting(&self, it: &Item) -> bool {
-        it.live(&self.live).is_some_and(|l| l.needs_you())
+        it.waiting_for(&self.live).is_some()
+    }
+
+    fn refuse_background(&mut self, reason: &str) -> bool {
+        let Some(it) = self
+            .selected()
+            .map(|i| &self.items[i])
+            .filter(|it| it.background.is_some())
+        else {
+            return false;
+        };
+        let who = target(it.display_name());
+        self.confirm = None;
+        self.kill_confirm = None;
+        self.say(Tone::Warning, format!("{who}: {reason}"));
+        true
     }
 
     /// How many sessions are waiting on you: exactly what the `◆ waiting` tab holds, so the key
@@ -680,8 +703,11 @@ impl App {
             self.say(Tone::Warning, format!("{short}: follow is Claude-only"));
             return;
         }
-        if it.live(&self.live).is_none() {
-            self.say(Tone::Warning, format!("{short} is not running — nothing to follow"));
+        if !it.is_running(&self.live) {
+            self.say(
+                Tone::Warning,
+                format!("{short}: no running session observed — nothing to follow"),
+            );
             return;
         }
         self.follow = Some(Follow {
@@ -717,7 +743,11 @@ impl App {
     /// A refresh landed: note whether the followed session is still running.
     fn note_follow_live(&mut self) {
         if let Some(f) = &mut self.follow {
-            f.ended = !self.live.contains_key(&f.id);
+            f.ended = !self
+                .items
+                .iter()
+                .find(|it| it.key == f.key)
+                .is_some_and(|it| it.is_running(&self.live));
         }
     }
 
@@ -765,6 +795,9 @@ impl App {
     /// the pid against a fresh `ps` first and then waits for the process to go.
     #[cfg(not(target_arch = "wasm32"))]
     fn kill_key(&mut self) {
+        if self.refuse_background(crate::jobs::MANAGED) {
+            return;
+        }
         let Some(i) = self.selected() else { return };
         let it = &self.items[i];
         if it.source != Source::Claude {
@@ -900,6 +933,7 @@ pub fn run() -> io::Result<()> {
         tx: tx.clone(),
     };
 
+    app.rebuild_tabs();
     let mut term = setup()?;
     let result = event_loop(&mut term, &mut app, &rx, &tx);
     restore(&mut term);
@@ -987,10 +1021,10 @@ fn event_loop(
             match msg {
                 Msg::Items(new_items, live) => {
                     refreshing = false;
-                    announce_waiting(app, &live);
+                    announce_waiting(app, &new_items, &live);
                     app.live = live;
-                    app.note_follow_live();
                     absorb_items(app, new_items);
+                    app.note_follow_live();
                 }
                 Msg::Tail { key, entries } => {
                     if let Some(f) = app.follow.as_mut().filter(|f| f.key == key) {
@@ -1029,29 +1063,32 @@ fn event_loop(
 /// about to replace `app.live` against it. The first snapshot is taken at startup and only ever
 /// plays `prev`, so a session already waiting when sessio opened is not announced.
 #[cfg(not(target_arch = "wasm32"))]
-fn announce_waiting(app: &mut App, live: &crate::live::LiveMap) {
+fn announce_waiting(app: &mut App, items: &[Item], live: &crate::live::LiveMap) {
     use crate::notify;
-    let ids = notify::newly_waiting(&app.live, live);
-    if ids.is_empty() || !notify::enabled() {
+    if !notify::enabled() {
+        return;
+    }
+    let waits = notify::waits(items, live);
+    let ids = notify::newly_waiting(&notify::waits(&app.items, &app.live), &waits);
+    if ids.is_empty() {
         return;
     }
     let waiting: Vec<(String, String)> = ids
         .iter()
         .map(|id| {
-            let title = app
-                .items
+            let title = items
                 .iter()
                 .find(|it| it.source == Source::Claude && &it.id == id)
                 .map(|it| sanitize(it.display_name()))
                 .unwrap_or_else(|| id.chars().take(8).collect());
-            let why = live.get(id).map(|l| sanitize(&l.waiting_for)).unwrap_or_default();
+            let why = sanitize(waits[id.as_str()].0);
             (title, why)
         })
         .collect();
     if let Some(msg) = notify::message(&waiting) {
         // One session named: a click on the notification brings its window forward.
         let tty = match ids.as_slice() {
-            [id] => live.get(id).map(|l| l.tty.as_str()).filter(|t| !t.is_empty()),
+            [id] => waits[id.as_str()].1,
             _ => None,
         };
         notify::post(&msg, tty);
@@ -1283,8 +1320,13 @@ fn key_step(app: &mut App, k: KeyEvent) -> Step {
             app.q.pop();
             app.requery();
         }
-        KeyCode::Enter => return Step::Resume { new_window: false },
-        KeyCode::Char('o') if ctrl => return Step::Resume { new_window: true },
+        _ if is_resume_key(&k) => {
+            if !app.refuse_background(crate::jobs::OPEN) {
+                return Step::Resume {
+                    new_window: k.code != KeyCode::Enter,
+                };
+            }
+        }
         // A fresh `claude` in the highlighted session's folder: ↵'s launch with nothing to
         // resume. `^n` rather than a bare `n` for the reason `^r` is: plain letters filter.
         KeyCode::Char('n') if ctrl => return Step::NewSession,
@@ -1853,10 +1895,19 @@ fn too_small(app: &App, view: &[usize], cols: usize, rows: usize) -> Vec<Line<'s
     if waiting > 0 {
         keys.push_str(&format!("◆ {waiting} waiting on you · "));
     }
-    keys.push_str("↑↓ ←→ · ↵ resume · ? help · esc quit");
+    let enter = enter_hint(view.get(app.cur).map(|&i| &app.items[i]));
+    keys.push_str(&format!("↑↓ ←→ · {enter} · ? help · esc quit"));
     lines.push(Line::from(Span::styled(keys, dim())));
     lines.truncate(rows);
     lines.into_iter().map(|l| clip(l, cols)).collect()
+}
+
+fn enter_hint(it: Option<&Item>) -> &'static str {
+    if it.is_some_and(|it| it.background.is_some()) {
+        "↵ claude agents"
+    } else {
+        "↵ resume"
+    }
 }
 
 /// The feedback region: the flash in its tone, wrapped onto a second row only when one row cannot
@@ -1975,15 +2026,27 @@ fn header(app: &App, cols: usize) -> Line<'static> {
             Seg { p: 4, t: Cow::Borrowed("⇥ expand-reply"), accent: false }
         });
     }
-    if acts.is_some() {
-        segs.push(Seg { p: 1, t: Cow::Borrowed("↵ resume"), accent: false });
-        if ghostty() {
-            segs.push(Seg { p: 2, t: Cow::Borrowed("^o new-window"), accent: false });
+    if let Some(it) = acts {
+        segs.push(Seg {
+            p: 1,
+            t: Cow::Borrowed(enter_hint(Some(it))),
+            accent: false,
+        });
+        if ghostty() && it.background.is_none() {
+            segs.push(Seg {
+                p: 2,
+                t: Cow::Borrowed("^o new-window"),
+                accent: false,
+            });
         }
     }
     // Claude only: a Copilot session refuses `^r`.
-    if acts.is_some_and(|it| it.source == Source::Claude) {
-        segs.push(Seg { p: 2, t: Cow::Borrowed("^r reply"), accent: false });
+    if acts.is_some_and(|it| it.source == Source::Claude && it.background.is_none()) {
+        segs.push(Seg {
+            p: 2,
+            t: Cow::Borrowed("^r reply"),
+            accent: false,
+        });
     }
     if app.follow.is_some() {
         segs.push(Seg { p: 4, t: Cow::Borrowed("^t unfollow"), accent: true });
@@ -1995,10 +2058,12 @@ fn header(app: &App, cols: usize) -> Line<'static> {
     }
     // Only offered when it would do something: most sessions are not running, and of the ones
     // that are, few have sat for two days.
-    let stale = remote.is_none() && app.selected().is_some_and(|i| {
-        let it = &app.items[i];
-        crate::kill::verdict(it.live(&app.live), it.mtime, model::now_ms()).is_stale()
-    });
+    let stale = remote.is_none()
+        && app.selected().is_some_and(|i| {
+            let it = &app.items[i];
+            it.background.is_none()
+                && crate::kill::verdict(it.live(&app.live), it.mtime, model::now_ms()).is_stale()
+        });
     if stale {
         segs.push(Seg { p: 3, t: Cow::Borrowed("^k end-stale"), accent: false });
     }
@@ -2329,10 +2394,12 @@ fn dot_for(app: &App, it: &Item) -> (&'static str, Style) {
     let age = model::now_ms() - it.mtime;
     // A session waiting on you outranks every other thing a dot can say. It is the only state
     // that is *your* move, and the only one that gets worse the longer it goes unseen.
-    if it.live(&app.live).is_some_and(crate::live::Live::needs_you) {
+    if app.is_waiting(it) {
         ("◆", theme::attention().add_modifier(Modifier::BOLD))
-    } else if it.live(&app.live).is_some() {
+    } else if it.is_running(&app.live) {
         ("◉", theme::running())
+    } else if it.background.is_some() {
+        (" ", Style::default())
     } else if age < ACTIVE_MS {
         ("●", theme::running())
     } else if age < RECENT_MS {
@@ -3021,16 +3088,23 @@ type StateSeg = (String, Style);
 /// Where the state rows start: level with the preview's other facts.
 const STATE_INDENT: usize = 3;
 
-/// The highlighted session's state, lead first. Exactly one of: `◆ waiting on you` (and what for),
-/// `◉ running` (busy / idle, or stale and for how long), `● active` / `○ recently updated` (how
-/// long ago, and that nothing is attached), or `not running` — then the pid and
-/// tty of a running one. Process presence and transcript recency stay apart: a session written a
-/// minute ago with no `claude` attached says `not running`, however fresh it is.
-///
-/// Presentation only. It reads `app.live` and the transcript's age and decides nothing: the dot,
-/// the tabs and `sessions --json` classify sessions on their own.
+/// A fresh background report, an observed process, or just transcript recency. A recent write
+/// doesn't prove a session is running; missing live evidence doesn't prove it has stopped.
 fn state_segments(app: &App, it: &Item, now: i64) -> Vec<StateSeg> {
     let mut v: Vec<StateSeg> = Vec::new();
+    if let Some(job) = &it.background {
+        let style = match job.state.as_str() {
+            "blocked" => theme::attention().add_modifier(Modifier::BOLD),
+            "running" => theme::running(),
+            "failed" => Tone::Error.style(),
+            _ => dim(),
+        };
+        v.push((job.label(), style));
+        if let Some(why) = &job.waiting_for {
+            v.push((why.clone(), theme::attention()));
+        }
+        return v;
+    }
     let Some(live) = it.live(&app.live) else {
         let age = now - it.mtime;
         let ago = format!("{} ago", ago(it.mtime));
@@ -3049,7 +3123,7 @@ fn state_segments(app: &App, it: &Item, now: i64) -> Vec<StateSeg> {
             if it.source == Source::Codex {
                 "live status unknown"
             } else {
-                "not running"
+                "live status not observed"
             }
             .into(),
             dim(),
@@ -3128,13 +3202,29 @@ fn follow_preview(app: &App, f: &Follow, width: usize, rows: usize) -> Vec<Line<
     let w = width.max(1);
     let mut lines: Vec<Line> = vec![Line::from(Span::styled("─".repeat(w), dim()))];
 
-    let name = app.items.iter().find(|it| it.key == f.key).map_or(f.name.as_str(), Item::display_name);
+    let item = app.items.iter().find(|it| it.key == f.key);
+    let name = item.map_or(f.name.as_str(), Item::display_name);
     let title = sanitize(name);
-    let (mark, style, rest) = match app.live.get(&f.id).filter(|_| !f.ended) {
-        Some(live) => {
-            ("◉ following", theme::running(), format!(" · {}", running_where(live)))
-        }
-        None => ("◌ ended", theme::attention(), " · no longer running".to_string()),
+    let (mark, style, rest) = match (
+        item.and_then(|it| it.background.as_ref()),
+        app.live.get(&f.id),
+    ) {
+        (Some(j), _) if !f.ended => ("◉ following", theme::running(), format!(" · {}", j.label())),
+        (Some(j), _) => (
+            "◌ follow paused",
+            theme::attention(),
+            format!(" · {}", j.label()),
+        ),
+        (None, Some(live)) if !f.ended => (
+            "◉ following",
+            theme::running(),
+            format!(" · {}", running_where(live)),
+        ),
+        _ => (
+            "◌ follow paused",
+            theme::attention(),
+            " · live status not observed".into(),
+        ),
     };
     let mut head = vec![Span::styled(title.clone(), theme::accent())];
     let used = UnicodeWidthStr::width(title.as_str())
@@ -3364,17 +3454,50 @@ fn help_lines(cols: usize, rows: usize) -> Vec<Line<'static>> {
         Span::raw(" · ^w ⌥⌫ drop word · ^u ⌘⌫ clear query"),
     ]));
     v.extend([
-        k("^a", "archive / unarchive (a session you work in again comes back)"),
-        k("^r", "reply once to Claude; failed draft kept · CLI: sessions reply --json"),
-        k("^t", "follow running Claude; any move stops · sessions tail <ref> reads once"),
-        k("⇥ ^e", "give the latest reply more room / less · PgUp PgDn scroll it"),
-        k("^g", "GitHub issues for the session's repo (needs gh; ↵ opens one)"),
-        k("↵", "resume here. Running (◉ ◆): under Ghostty, switches to its terminal"),
-        k("", "by tty; otherwise says its pid · tty. ↵ again opens a second copy"),
-        k("^o", "resume in a new Ghostty window, keeping sessio open (same guard)"),
-        k("^n", "new session in its folder: a new Ghostty window, else replaces sessio"),
-        k("^k", "end a running session idle over 48h; ^k again to confirm"),
-        k("? esc", "this help · esc leaves ^f text search, otherwise quits · ^c quits"),
+        k(
+            "^a",
+            "archive / unarchive (a session you work in again comes back)",
+        ),
+        k(
+            "^r",
+            "reply once to Claude; failed draft kept · CLI: sessions reply --json",
+        ),
+        k(
+            "^t",
+            "follow running Claude; any move stops · sessions tail <ref> reads once",
+        ),
+        k(
+            "⇥ ^e",
+            "give the latest reply more room / less · PgUp PgDn scroll it",
+        ),
+        k(
+            "^g",
+            "GitHub issues for the session's repo (needs gh; ↵ opens one)",
+        ),
+        k(
+            "↵",
+            "resume here. Running (◉ ◆): under Ghostty, switches to its terminal",
+        ),
+        k(
+            "",
+            "by tty; otherwise says its pid · tty. ↵ again opens a second copy",
+        ),
+        k(
+            "^o",
+            "resume in a new Ghostty window, keeping sessio open (same guard)",
+        ),
+        k(
+            "^n",
+            "new session in its folder: a new Ghostty window, else replaces sessio",
+        ),
+        k(
+            "^k",
+            "end idle >48h; confirm with ^k. Background: use claude agents",
+        ),
+        k(
+            "? esc",
+            "this help · esc leaves ^f text search, otherwise quits · ^c quits",
+        ),
         Line::from(""),
     ]);
     // Grouped by evidence: a mark in one group never stands in for another. `◉` is a process,
@@ -3391,16 +3514,24 @@ fn help_lines(cols: usize, rows: usize) -> Vec<Line<'static>> {
         group(
             "process",
             Span::styled("◆ waiting", theme::attention().add_modifier(Modifier::BOLD)),
-            "stopped on a question or permission prompt: your move",
+            "question or permission prompt; background: see the reason",
         ),
-        group("", Span::styled("◉ running", theme::running()), "a claude is attached, busy or idle (preview: pid · tty)"),
-        group("", Span::styled("stale", dim()), "running but idle for over 48h; ^k can end it"),
+        group(
+            "",
+            Span::styled("◉ running", theme::running()),
+            "attached claude or background job (↵: claude agents)",
+        ),
+        group(
+            "",
+            Span::styled("stale", dim()),
+            "running but idle for over 48h; ^k can end it",
+        ),
         Line::from(vec![
             Span::styled(format!("{:<11}", "transcript"), dim()),
             Span::styled("●", theme::running()),
             Span::raw(" "),
             Span::styled("○", theme::recent()),
-            Span::raw("        written in the last 5 min / 24 h; not running"),
+            Span::raw("        written in the last 5 min / 24 h; not proof of running"),
         ]),
         group("unfinished", Span::styled("▶", theme::attention()), "your prompt got no reply · its recap says your move ·"),
         group("", Span::raw(""), "Claude asked or proposed next (for 3 days) · uncommitted"),
@@ -3955,6 +4086,7 @@ mod tests {
     /// loaded â everything the panel tests need and nothing that touches the disk.
     fn fixture(tabs: &[&str]) -> App {
         let item = |n: usize, project: &str| Item {
+            background: None,
             id: format!("id{n}"),
             key: format!("key{n}"),
             file: PathBuf::from("/dev/null"),
@@ -4424,11 +4556,36 @@ mod tests {
     }
 
     #[test]
+    fn background_wait_is_announced_once_without_borrowing_a_terminal() {
+        let app = running_fixture();
+        let prev = crate::notify::waits(&app.items, &app.live);
+        let mut items = app.items.clone();
+        items[0].background = Some(crate::jobs::Background {
+            state: "blocked".into(),
+            waiting_for: Some("Which sample?".into()),
+        });
+        let now = crate::notify::waits(&items, &app.live);
+        assert_eq!(
+            crate::notify::newly_waiting(&prev, &now),
+            std::slice::from_ref(&items[0].id)
+        );
+        assert_eq!(now[items[0].id.as_str()], ("Which sample?", None));
+        assert!(crate::notify::newly_waiting(&now, &now).is_empty());
+    }
+
+    #[test]
     fn follow_needs_a_running_session() {
         let mut app = fixture(&real_tabs());
         app.toggle_follow();
-        assert!(app.follow.is_none(), "nothing to follow in a session nobody is running");
-        assert!(app.flash.contains("not running"), "and it says so: {:?}", app.flash);
+        assert!(
+            app.follow.is_none(),
+            "nothing to follow in a session nobody is running"
+        );
+        assert!(
+            app.flash.contains("no running session observed"),
+            "and it says so: {:?}",
+            app.flash
+        );
     }
 
     #[test]
@@ -4481,7 +4638,7 @@ mod tests {
         let f = app.follow.as_ref().expect("stopping does not unpin");
         assert!(f.ended);
         let shown = frame(&mut app, 120, 20).join("\n");
-        assert!(shown.contains("ended"), "{shown}");
+        assert!(shown.contains("live status not observed"), "{shown}");
         assert!(shown.contains("shipped it"), "the tail stays: {shown}");
     }
 
@@ -5227,7 +5384,11 @@ mod tests {
         let mut app = fixture(&real_tabs());
         app.cur = 0;
         app.kill_key();
-        assert!(app.flash.contains("not running"), "{:?}", app.flash);
+        assert!(
+            app.flash.contains("no running process observed"),
+            "{:?}",
+            app.flash
+        );
 
         for (status, age, why) in
             [("busy", 100, "busy"), ("waiting", 100, "waiting on you"), ("idle", 5, "active 5h ago")]
@@ -5306,11 +5467,21 @@ mod tests {
         // Written two minutes ago, nothing attached: fresh, and still not running.
         let mut app = base();
         app.items[0].mtime = model::now_ms() - 2 * 60_000;
-        v.push(("recent, not running", app, "● active · 2m ago · not running", None));
+        v.push((
+            "recent, not observed",
+            app,
+            "● active · 2m ago · live status not observed",
+            None,
+        ));
 
         let mut app = base();
         app.items[0].mtime = model::now_ms() - 3 * 3_600_000;
-        v.push(("today, not running", app, "○ recently updated · 3h ago · not running", None));
+        v.push((
+            "today, not observed",
+            app,
+            "○ recently updated · 3h ago · live status not observed",
+            None,
+        ));
 
         let mut app = base();
         app.items[0].mtime = model::now_ms() - 3 * DAY_MS;
@@ -5319,7 +5490,7 @@ mod tests {
         v.push((
             "unanswered prompt",
             app,
-            "updated 3d ago · not running",
+            "updated 3d ago · live status not observed",
             Some("▶ unfinished · your prompt got no reply"),
         ));
 
@@ -5327,7 +5498,12 @@ mod tests {
         app.items[0].mtime = model::now_ms() - 3 * DAY_MS;
         app.items[0].open = true;
         app.items[0].open_reason = Some(OpenReason::GitWip);
-        v.push(("git WIP", app, "updated 3d ago · not running", Some("▶ unfinished · uncommitted changes")));
+        v.push((
+            "git WIP",
+            app,
+            "updated 3d ago · live status not observed",
+            Some("▶ unfinished · uncommitted changes"),
+        ));
         v
     }
 
@@ -5742,7 +5918,7 @@ mod tests {
         };
         let order = [
             at(app.items[0].display_name()),
-            at("not running"),
+            at("not observed"),
             at("tokens in 10"),
             at("recap  Goal"),
             at("first  first prompt"),
@@ -5753,15 +5929,22 @@ mod tests {
         // File size and naming sit with the token totals; where the session is sits beside the
         // state, in a second column.
         assert!(rows[at("tokens")].contains("1K file · unnamed"), "{rows:?}");
-        assert_eq!(at("lifelab · main · 5 prompts"), at("not running"), "{rows:?}");
+        assert_eq!(
+            at("lifelab · main · 5 prompts"),
+            at("not observed"),
+            "{rows:?}"
+        );
     }
 
     #[test]
     fn a_short_window_keeps_what_you_act_on() {
         let mut app = reading(&numbered(40));
         let rows = body_rows(&mut app, 60, 17).join("\n");
-        assert!(!rows.contains("1K · unnamed"), "file facts go first:\n{rows}");
-        for kept in ["not running", "recap:", "reply:", "PgDn"] {
+        assert!(
+            !rows.contains("1K · unnamed"),
+            "file facts go first:\n{rows}"
+        );
+        for kept in ["not observed", "recap:", "reply:", "PgDn"] {
             assert!(rows.contains(kept), "{kept}:\n{rows}");
         }
         // At the minimum the recap's first rows outlast the reply's third line.
@@ -6175,6 +6358,7 @@ pub mod demo {
         });
         Item {
             id: format!("demo-{n}"),
+            background: None,
             key: format!("demo-{n}"),
             file: std::path::PathBuf::new(),
             mtime: NOW - f.ago_min * 60_000,
@@ -6564,6 +6748,9 @@ pub mod demo {
 
     /// `↵` / `^o` / `^n`, which all start or switch to an agent process.
     fn launch_key(app: &mut App, key: &str) {
+        if key != "^n" && app.refuse_background(crate::jobs::OPEN) {
+            return;
+        }
         let Some(i) = app.selected() else { return };
         let it = &app.items[i];
         let who = target(it.display_name());
@@ -6713,16 +6900,23 @@ pub mod demo {
             // A session with nothing to follow gets the terminal's own refusal; only the
             // follow itself needs a transcript the browser does not have.
             "^t" => {
-                let running = app.selected().is_some_and(|i| {
-                    app.items[i].live(&app.live).is_some()
-                });
+                let running = app
+                    .selected()
+                    .is_some_and(|i| app.items[i].is_running(&app.live));
                 if running {
                     browser_cannot(app, "no live transcript to follow · ^t tails this ◉ session, read-only".into());
                 } else {
                     app.toggle_follow();
                 }
             }
-            "^k" => browser_cannot(app, "nothing ended · ^k ends a claude idle over 48h, after a second ^k".into()),
+            "^k" => {
+                if !app.refuse_background(crate::jobs::MANAGED) {
+                    browser_cannot(
+                        app,
+                        "nothing ended · ^k ends a claude idle over 48h, after a second ^k".into(),
+                    );
+                }
+            }
             "Tab" | "^e" => app.expand = !app.expand,
             "PageDown" => app.scroll_reply(true),
             "PageUp" => app.scroll_reply(false),

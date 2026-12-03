@@ -4,7 +4,7 @@
  ⏸ open    │ 3/3 ‹2 ▶write onboarding docs│
  ◆ waiting │ ───────────────────────────────────────────────
  ╌╌╌╌╌╌╌╌  │ write onboarding docs
- web-app   │    updated 2d ago · not running
+ web-app   │    updated 2d ago · live status not observed
  api       │    ▶ unfinished · your prompt got no reply
  cli-tool  │    docs · main · 6 prompts
  docs      │    tokens in 3.1k · out 35.8k · cache w 162k ·…
@@ -23,14 +23,14 @@
  ⏸ open    │ 3/3 ●▶add rate…│○▶ship the…│▶write onboarding docs│
  ◆ waiting │ ───────────────────────────────────────────────────────────────────
  ╌╌╌╌╌╌╌╌  │ write onboarding docs
- web-app   │    updated 2d ago · not running   docs · main · 6 prompts
+ web-app   │    updated 2d ago · live status not observed
  api       │    ▶ unfinished · your prompt got no reply
- cli-tool  │    tokens in 3.1k · out 35.8k · cache w 162k · r 2.8M · 39K file
- docs      │ no recap yet
- ╌╌╌╌╌╌╌╌  │ first: look at the failing test
- 🗄️ archi… │ last: and the contributor guide too?
+ cli-tool  │    docs · main · 6 prompts
+ docs      │    tokens in 3.1k · out 35.8k · cache w 162k · r 2.8M · 39K file
+ ╌╌╌╌╌╌╌╌  │ no recap yet
+ 🗄️ archi… │ first: look at the failing test
+           │ last: and the contributor guide too?
            │ reply: Fixed. The test now passes on both platforms.
-           │
            │
            │
            │
@@ -48,7 +48,7 @@
  ⏸ open        2   3  │ 3/3 ●▶add rate…│○▶ship the…│▶write onboarding docs│
  ◆ waiting     1   1  │ ────────────────────────────────────────────────────────────────────────────────
  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │ write onboarding docs
- web-app       2   2  │    updated 2d ago · not running   docs · main · 6 prompts
+ web-app       2   2  │    updated 2d ago · live status not observed   docs · main · 6 prompts
  api           2   2  │    ▶ unfinished · your prompt got no reply
  cli-tool      2   2  │    tokens in 3.1k · out 35.8k · cache w 162k · r 2.8M · 39K file · auto-named
  docs          ·   1  │             no recap yet
@@ -75,7 +75,7 @@
  ⏸ open         2   3  │ 3/3 ●▶add rate…│○▶ship the…│▶write onboarding docs│
  ◆ waiting      1   1  │ ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │ write onboarding docs
- web-app        2   2  │    updated 2d ago · not running   docs · main · 6 prompts
+ web-app        2   2  │    updated 2d ago · live status not observed   docs · main · 6 prompts
  api            2   2  │    ▶ unfinished · your prompt got no reply
  cli-tool       2   2  │    tokens in 3.1k · out 35.8k · cache w 162k · r 2.8M · 39K file · auto-named
  docs           ·   1  │             no recap yet
@@ -116,10 +116,10 @@
  ⏸ open    │ 3/3 ‹2 ▶write onboarding d…│
  ◆ waiting │ ─────────────────────────────────────
  ╌╌╌╌╌╌╌╌  │ write onboarding docs
- web-app   │    updated 2d ago · not running
- api       │    ▶ unfinished
- cli-tool  │      your prompt got no reply
- docs      │    docs · main · 6 prompts
+ web-app   │    updated 2d ago
+ api       │      live status not observed
+ cli-tool  │    ▶ unfinished
+ docs      │      your prompt got no reply
  ╌╌╌╌╌╌╌╌  │ reply: Fixed. The test now passes on
  🗄️ archi… │ both platforms.
 
@@ -127,11 +127,11 @@
 window too small (need 50x12)
 ⏸ open · 3/3
 ▶write onboarding docs
-updated 2d ago · not running
+updated 2d ago · live status not observed
 ◆ 1 waiting on you · ↑↓ ←→ · ↵ resume · ? help ·…
 === 80x11 ===
 window too small (need 50x12)
 ⏸ open · 3/3
 ▶write onboarding docs
-updated 2d ago · not running
+updated 2d ago · live status not observed
 ◆ 1 waiting on you · ↑↓ ←→ · ↵ resume · ? help · esc quit

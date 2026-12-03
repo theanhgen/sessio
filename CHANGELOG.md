@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Claude background jobs now show their state on matching transcripts. A blocked job joins
+  `◆ waiting` with its question; `↵` points to `claude agents` instead of starting another
+  worker. Reports older than seven days or superseded by a transcript write are ignored.
+  `SESSIO_AGENTS=0` disables job detection. JSON rows add `background` only when observed.
 - `find` and the dashboard filter now match branch, working directory and source. A complete
   id or `source:id` ranks first, then an exact alias. `ls` and `find` accept `--source claude`,
   `copilot` or `codex`; `find --text` can search just that agent's transcripts.

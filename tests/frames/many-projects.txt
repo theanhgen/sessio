@@ -4,7 +4,7 @@
  project-… │ 1/1 a session│
  project-… │ ───────────────────────────────────────────────
  project-… │ a session
- project-… │    updated 2d ago · not running
+ project-… │    updated 2d ago · live status not observed
  project-… │    project-31-with-a-long-name · feat/limiter…
  project-… │    tokens in 10.8k · out 108k · cache w 437k ·…
  project-… │ recap: Found the cause and fixed it; the tests
@@ -23,7 +23,7 @@
  project-… │ 1/1 a session│
  project-… │ ───────────────────────────────────────────────────────────────────
  project-… │ a session
- project-… │    updated 2d ago · not running
+ project-… │    updated 2d ago · live status not observed
  project-… │    project-31-with-a-long-name · feat/limiter · 6 prompts
  project-… │    tokens in 10.8k · out 108k · cache w 437k · r 8.5M · 168K file
  project-… │ recap: Found the cause and fixed it; the tests pass. Nothing left.
@@ -48,7 +48,7 @@
  project-17-…  ·   1  │ 1/1 a session│
  project-18-…  ·   1  │ ────────────────────────────────────────────────────────────────────────────────
  project-19-…  ·   1  │ a session
- project-20-…  ·   1  │    updated 2d ago · not running
+ project-20-…  ·   1  │    updated 2d ago · live status not observed
  project-21-…  ·   1  │    project-31-with-a-long-name · feat/limiter · 6 prompts
  project-22-…  ·   1  │    tokens in 10.8k · out 108k · cache w 437k · r 8.5M · 168K file · auto-named
  project-23-…  ·   1  │      recap  Found the cause and fixed it; the tests pass. Nothing left.
@@ -75,7 +75,7 @@
  project-03-with-a-lo…  1   1  │ 1/1 a session│
  project-04-with-a-lo…  1   1  │ ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
  project-05-with-a-lo…  1   1  │ a session
- project-06-with-a-lo…  1   1  │    updated 2d ago · not running   project-31-with-a-long-name · feat/limiter · 6 prompts
+ project-06-with-a-lo…  1   1  │    updated 2d ago · live status not observed   project-31-with-a-long-name · feat/limiter · 6 prompts
  project-07-with-a-lo…  1   1  │    tokens in 10.8k · out 108k · cache w 437k · r 8.5M · 168K file · auto-named
  project-08-with-a-lo…  1   1  │      recap  Found the cause and fixed it; the tests pass. Nothing left.
  project-09-with-a-lo…  1   1  │      first  look at the failing test
@@ -116,8 +116,8 @@
  project-… │ 1/1 a session│
  project-… │ ─────────────────────────────────────
  project-… │ a session
- project-… │    updated 2d ago · not running
- project-… │    project-31-with-a-long-name · fea…
+ project-… │    updated 2d ago
+ project-… │      live status not observed
  project-… │ recap: Found the cause and fixed it;
  project-… │ the tests pass. Nothing left.
  project-… │ reply: Fixed. The test now passes on
@@ -127,11 +127,11 @@
 window too small (need 50x12)
 project-31-with-a-long-name · 1/1
 a session
-updated 2d ago · not running
+updated 2d ago · live status not observed
 ↑↓ ←→ · ↵ resume · ? help · esc quit
 === 80x11 ===
 window too small (need 50x12)
 project-31-with-a-long-name · 1/1
 a session
-updated 2d ago · not running
+updated 2d ago · live status not observed
 ↑↓ ←→ · ↵ resume · ? help · esc quit

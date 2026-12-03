@@ -4,7 +4,7 @@
  ⏸ open    │ 1/3 ●▶add rate limiting to auth r…│ +2›
  ◆ waiting │ ───────────────────────────────────────────────
  ╌╌╌╌╌╌╌╌  │ add rate limiting to auth routes
- web-app   │    ● active · 2m ago · not running
+ web-app   │    ● active · 2m ago · live status not observed
  api       │    ▶ unfinished · Claude asked / proposed next
  cli-tool  │    api · feat/limiter · 14 prompts
  docs      │    tokens in 1.5k · out 21.3k · cache w 107k ·…
@@ -23,7 +23,7 @@
  ⏸ open    │ 1/3 ●▶add rate limiting to auth routes│○▶ship the…│ +1›
  ◆ waiting │ ───────────────────────────────────────────────────────────────────
  ╌╌╌╌╌╌╌╌  │ add rate limiting to auth routes
- web-app   │    ● active · 2m ago · not running
+ web-app   │    ● active · 2m ago · live status not observed
  api       │    ▶ unfinished · Claude asked / proposed next
  cli-tool  │    api · feat/limiter · 14 prompts
  docs      │    tokens in 1.5k · out 21.3k · cache w 107k · r 1.6M · 13K file
@@ -48,18 +48,18 @@
  ⏸ open        2   3  │ 1/3 ●▶add rate limiting to auth routes│○▶ship the…│○copilot triage flaky…│
  ◆ waiting     1   1  │ ────────────────────────────────────────────────────────────────────────────────
  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │ add rate limiting to auth routes
- web-app       2   2  │    ● active · 2m ago · not running   api · feat/limiter · 14 prompts
+ web-app       2   2  │    ● active · 2m ago · live status not observed
  api           2   2  │    ▶ unfinished · Claude asked / proposed next
- cli-tool      2   2  │    tokens in 1.5k · out 21.3k · cache w 107k · r 1.6M · 13K file · auto-named
- docs          ·   1  │      recap  Limiter is in and tested; the Retry-After units need a decision.
- ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │             Your move.
- 🗄️ archived   ·   1  │      first  where did we get to with the limiter?
+ cli-tool      2   2  │    api · feat/limiter · 14 prompts
+ docs          ·   1  │    tokens in 1.5k · out 21.3k · cache w 107k · r 1.6M · 13K file · auto-named
+ ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │      recap  Limiter is in and tested; the Retry-After units need a decision.
+ 🗄️ archived   ·   1  │             Your move.
+                      │      first  where did we get to with the limiter?
                       │       last  use seconds, and document it
                       │      reply  Added a token-bucket limiter; over-limit requests return 429 with a
                       │             Retry-After.
                       │
                       │             Want me to wire the same limiter into password reset?
-                      │
                       │
                       │
                       │
@@ -75,7 +75,7 @@
  ⏸ open         2   3  │ 1/3 ●▶add rate limiting to auth routes│○▶ship the…│○copilot triage flaky…│
  ◆ waiting      1   1  │ ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │ add rate limiting to auth routes
- web-app        2   2  │    ● active · 2m ago · not running   api · feat/limiter · 14 prompts
+ web-app        2   2  │    ● active · 2m ago · live status not observed   api · feat/limiter · 14 prompts
  api            2   2  │    ▶ unfinished · Claude asked / proposed next
  cli-tool       2   2  │    tokens in 1.5k · out 21.3k · cache w 107k · r 1.6M · 13K file · auto-named
  docs           ·   1  │      recap  Limiter is in and tested; the Retry-After units need a decision. Your move.
@@ -116,11 +116,11 @@
  ⏸ open    │ 1/3 ●▶add rate limiting…│ +2›
  ◆ waiting │ ─────────────────────────────────────
  ╌╌╌╌╌╌╌╌  │ add rate limiting to auth routes
- web-app   │    ● active · 2m ago · not running
- api       │    ▶ unfinished
- cli-tool  │      Claude asked / proposed next
- docs      │ reply: Added a token-bucket limiter;
- ╌╌╌╌╌╌╌╌  │ ↓ 5 more lines · PgDn scrolls
+ web-app   │    ● active · 2m ago
+ api       │      live status not observed
+ cli-tool  │    ▶ unfinished
+ docs      │      Claude asked / proposed next
+ ╌╌╌╌╌╌╌╌  │ reply: Added a token-bucket limiter;
  ✗ text search failed · rg exited 2: permission
  denied
 === 49x12 ===
@@ -128,12 +128,12 @@ window too small (need 50x12)
 ✗ text search failed · rg exited 2: permission d…
 ⌂ everything · 1/3
 ●▶add rate limiting to auth routes
-● active · 2m ago · not running
+● active · 2m ago · live status not observed
 ◆ 1 waiting on you · ↑↓ ←→ · ↵ resume · ? help ·…
 === 80x11 ===
 window too small (need 50x12)
 ✗ text search failed · rg exited 2: permission denied
 ⌂ everything · 1/3
 ●▶add rate limiting to auth routes
-● active · 2m ago · not running
+● active · 2m ago · live status not observed
 ◆ 1 waiting on you · ↑↓ ←→ · ↵ resume · ? help · esc quit

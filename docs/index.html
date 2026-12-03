@@ -314,7 +314,7 @@
         <li><span class="m" role="img" aria-label="active, unfinished"><span class="run">●</span><span class="attn">▶</span></span><span class="age">2m</span><span class="proj">api</span><span class="t">add rate limiting to auth routes</span><span class="st">unfinished</span></li>
         <li><span class="m run" role="img" aria-label="running">◉</span><span class="age">41m</span><span class="proj">api</span><span class="t">refactor the cache layer</span><span class="st run">running · ttys004</span></li>
         <li><span class="m" role="img" aria-label="recent, unfinished"><span class="rec">○</span><span class="attn">▶</span></span><span class="age">3h</span><span class="proj">cli-tool</span><span class="t">ship the release workflow</span><span class="st">unfinished</span></li>
-        <li><span class="m rec" role="img" aria-label="recent">○</span><span class="age">15h</span><span class="proj">web-app</span><span class="t">dark mode tokens</span><span class="st">recently updated · not running</span></li>
+        <li><span class="m rec" role="img" aria-label="recent">○</span><span class="age">15h</span><span class="proj">web-app</span><span class="t">dark mode tokens</span><span class="st">recently updated · live status not observed</span></li>
       </ul>
     </figure>
 
@@ -413,7 +413,8 @@ The demo needs JavaScript. Everything else on this page does not.</noscript></pr
         <h3><span class="i" aria-hidden="true">2</span>See where it stopped</h3>
         <p>The preview answers the question you actually have: what was this, and what happened last?</p>
         <ul>
-          <li><b>Its state in words</b>: <span class="mono">◆ waiting on you · input needed · pid · tty</span>, <span class="mono">◉ running</span>, or <span class="mono">updated 3d ago · not running</span>.</li>
+          <li><b>Its state in words</b>: an attached process shows its pid and tty. A fresh Claude background job shows its state and, when blocked, its question or <code>reason not reported</code>. With neither, you see the transcript age, not a claim that the session stopped.</li>
+          <li>Job reports need a matching transcript, must be at most seven days old and cannot predate the transcript's last write. <code>SESSIO_AGENTS=0</code> disables them.</li>
           <li><b>Claude's recap</b>, the first and last prompt, then the latest reply as markdown — all of it, with <kbd>PgUp</kbd> <kbd>PgDn</kbd>.</li>
           <li><b>Token totals</b> per session: input, output, cache write and read. No prices.</li>
           <li><b>A notification</b> when a running session starts waiting on you (macOS; a bell elsewhere; <code>SESSIO_NOTIFY=0</code> turns it off).</li>
@@ -488,12 +489,12 @@ The demo needs JavaScript. Everything else on this page does not.</noscript></pr
       <tr><td class="k"><kbd>^r</kbd></td><td>Reply with one turn without opening it (Claude only; the first press warns that it spends tokens; refused while running). For scripts: <code>sessions reply --json</code>.</td></tr>
       <tr><td class="k"><kbd>⇥</kbd> <kbd>^e</kbd></td><td>Give the latest reply more room (hides the first and last prompts), or back</td></tr>
       <tr><td class="k"><kbd>PgUp</kbd> <kbd>PgDn</kbd></td><td>Scroll the latest reply a page; only the reply moves</td></tr>
-      <tr><td class="k"><kbd>↵</kbd></td><td>Resume in its folder, in this window, replacing sessio. If it is already running: under Ghostty, switch to its terminal; elsewhere, say its pid and tty — a second <kbd>↵</kbd> opens it twice anyway</td></tr>
+      <tr><td class="k"><kbd>↵</kbd></td><td>Resume here. For an attached process, switch under Ghostty or say where it is. For a background job, show <code>open it with: claude agents</code> instead.</td></tr>
       <tr><td class="k"><kbd>^o</kbd></td><td>Ghostty only: resume in a <b>new</b> Ghostty window and keep sessio open, behind the same already-running guard (confirmed with a second <kbd>^o</kbd>)</td></tr>
       <tr><td class="k"><kbd>^n</kbd></td><td>Start a new <code>claude</code> in the selected session's folder — a new window under Ghostty, this window elsewhere</td></tr>
       <tr><td class="k"><kbd>^t</kbd></td><td>Follow a running <span class="running">◉</span> session's tail, read-only; any move stops it</td></tr>
       <tr><td class="k"><kbd>^g</kbd></td><td>GitHub issues for the session's repo (needs <code>gh</code>); <kbd>↵</kbd> opens one in the browser</td></tr>
-      <tr><td class="k"><kbd>^k</kbd></td><td>End a running session idle for more than 48h (not busy, not waiting); confirmed with a second <kbd>^k</kbd></td></tr>
+      <tr><td class="k"><kbd>^k</kbd></td><td>End an attached session idle for more than 48h (not busy, not waiting); confirm with a second <kbd>^k</kbd>. Background jobs are managed by <code>claude agents</code>.</td></tr>
       <tr><td class="k"><kbd>?</kbd></td><td>Keys and marks; any key closes it</td></tr>
       <tr><td class="k"><kbd>esc</kbd></td><td>Leave the <kbd>^f</kbd> text search, otherwise quit</td></tr>
       <tr><td class="k"><kbd>^c</kbd></td><td>Quit</td></tr>

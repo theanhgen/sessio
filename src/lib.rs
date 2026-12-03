@@ -10,6 +10,7 @@ pub mod cta;
 pub mod discover;
 pub mod git;
 pub mod issues;
+pub mod jobs;
 pub mod kill;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod layout;

@@ -1,0 +1,137 @@
+=== 60x18 ===
+ projects  │ ↵ claude agents · ? help · esc quit
+ ⌂ everyt… │ 🔍 ▏  type to filter
+ ╌╌╌╌╌╌╌╌  │ 1/1 check release tests│
+ sample    │ ───────────────────────────────────────────────
+           │ check release tests
+           │    ✗ failed (background)
+           │    sample · main · 6 prompts
+           │    tokens in 1.2k · out 18.4k · cache w 96.0k…
+           │ recap: Found the cause and fixed it; the tests
+           │ pass. Nothing left.
+           │ first: look at the failing test
+           │ last: go ahead
+           │ reply: Fixed. The test now passes on both
+           │ platforms.
+           │
+           │
+           │
+
+=== 80x24 ===
+ projects  │ ←→ session · ↵ claude agents · ? help · esc quit
+ ⌂ everyt… │ 🔍 ▏  type to filter
+ ╌╌╌╌╌╌╌╌  │ 1/1 check release tests│
+ sample    │ ───────────────────────────────────────────────────────────────────
+           │ check release tests
+           │    ✗ failed (background)   sample · main · 6 prompts
+           │    tokens in 1.2k · out 18.4k · cache w 96.0k · r 1.4M · 8K file
+           │ recap: Found the cause and fixed it; the tests pass. Nothing left.
+           │ first: look at the failing test
+           │ last: go ahead
+           │ reply: Fixed. The test now passes on both platforms.
+           │
+           │
+           │
+           │
+           │
+           │
+           │
+           │
+           │
+           │
+           │
+           │
+
+=== 104x26 ===
+ ↑↓ projects 24h all  │ ←→ session · ↵ claude agents · ? help · esc quit
+ ⌂ everything  1   1  │ 🔍 ▏  type to filter
+ ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │ 1/1 check release tests│
+ sample        1   1  │ ────────────────────────────────────────────────────────────────────────────────
+                      │ check release tests
+                      │    ✗ failed (background)   sample · main · 6 prompts
+                      │    tokens in 1.2k · out 18.4k · cache w 96.0k · r 1.4M · 8K file · auto-named
+                      │      recap  Found the cause and fixed it; the tests pass. Nothing left.
+                      │      first  look at the failing test
+                      │       last  go ahead
+                      │      reply  Fixed. The test now passes on both platforms.
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+
+=== 160x40 ===
+ ↑↓ projects  24h all  │ ←→ session · type · ⇥ expand-reply · ↵ claude agents · ^g issues · ? help · esc quit
+ ⌂ everything   1   1  │ 🔍 ▏  type to filter
+ ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │ 1/1 check release tests│
+ sample         1   1  │ ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                       │ check release tests
+                       │    ✗ failed (background)   sample · main · 6 prompts
+                       │    tokens in 1.2k · out 18.4k · cache w 96.0k · r 1.4M · 8K file · auto-named
+                       │      recap  Found the cause and fixed it; the tests pass. Nothing left.
+                       │      first  look at the failing test
+                       │       last  go ahead
+                       │      reply  Fixed. The test now passes on both platforms.
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+
+=== 50x12 ===
+ projects  │ ↵ claude agents · ? help · esc quit
+ ⌂ everyt… │ 🔍 ▏  type to filter
+ ╌╌╌╌╌╌╌╌  │ 1/1 check release tests│
+ sample    │ ─────────────────────────────────────
+           │ check release tests
+           │    ✗ failed (background)
+           │    sample · main · 6 prompts
+           │ recap: Found the cause and fixed it;
+           │ the tests pass. Nothing left.
+           │ reply: Fixed. The test now passes on
+           │ both platforms.
+
+=== 49x12 ===
+window too small (need 50x12)
+⌂ everything · 1/1
+check release tests
+✗ failed (background)
+↑↓ ←→ · ↵ claude agents · ? help · esc quit
+=== 80x11 ===
+window too small (need 50x12)
+⌂ everything · 1/1
+check release tests
+✗ failed (background)
+↑↓ ←→ · ↵ claude agents · ? help · esc quit

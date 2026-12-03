@@ -228,6 +228,31 @@ fn archive_reads_the_same_both_ways() {
 }
 
 #[test]
+fn background_actions_refuse_without_arming_or_launching() {
+    each_size(|p| {
+        for app in [&mut p.page, &mut p.term] {
+            let i = app.selected().unwrap();
+            app.items[i].background = Some(crate::jobs::Background {
+                state: "blocked".into(),
+                waiting_for: Some("Which sample?".into()),
+            });
+        }
+        for key in ["Enter", "Enter", "^o", "^r", "^k", "^k"] {
+            p.keys(&[key]);
+            let reason = if key == "^k" {
+                crate::jobs::MANAGED
+            } else {
+                crate::jobs::OPEN
+            };
+            assert!(p.term.flash.contains(reason), "{key}: {}", p.term.flash);
+            assert!(
+                p.term.confirm.is_none() && p.term.kill_confirm.is_none() && p.term.draft.is_none()
+            );
+        }
+    });
+}
+
+#[test]
 fn what_the_browser_cannot_do_it_says_and_the_terminal_does() {
     each_size(|p| {
         p.differs("Enter", Step::Resume { new_window: false });

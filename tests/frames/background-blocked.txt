@@ -1,0 +1,137 @@
+=== 60x18 ===
+ projects  │ ↵ claude agents · ◆ 1 waiting on you · ? help
+ ⌂ everyt… │ 🔍 ▏  type to filter
+ ◆ waiting │ 1/1 ◆check release tests│
+ ╌╌╌╌╌╌╌╌  │ ───────────────────────────────────────────────
+ sample    │ check release tests
+           │    ◆ waiting on you (background)
+           │      Which test suite?
+           │    sample · main · 6 prompts
+           │    tokens in 1.2k · out 18.4k · cache w 96.0k…
+           │ recap: Found the cause and fixed it; the tests
+           │ pass. Nothing left.
+           │ first: look at the failing test
+           │ last: go ahead
+           │ reply: Fixed. The test now passes on both
+           │ platforms.
+           │
+           │
+
+=== 80x24 ===
+ projects  │ ↵ claude agents · ◆ 1 waiting on you · ? help · esc quit
+ ⌂ everyt… │ 🔍 ▏  type to filter
+ ◆ waiting │ 1/1 ◆check release tests│
+ ╌╌╌╌╌╌╌╌  │ ───────────────────────────────────────────────────────────────────
+ sample    │ check release tests
+           │    ◆ waiting on you (background) · Which test suite?
+           │    sample · main · 6 prompts
+           │    tokens in 1.2k · out 18.4k · cache w 96.0k · r 1.4M · 8K file
+           │ recap: Found the cause and fixed it; the tests pass. Nothing left.
+           │ first: look at the failing test
+           │ last: go ahead
+           │ reply: Fixed. The test now passes on both platforms.
+           │
+           │
+           │
+           │
+           │
+           │
+           │
+           │
+           │
+           │
+           │
+
+=== 104x26 ===
+ ↑↓ projects 24h all  │ ←→ session · ↵ claude agents · ◆ 1 waiting on you · ? help · esc quit
+ ⌂ everything  1   1  │ 🔍 ▏  type to filter
+ ◆ waiting     1   1  │ 1/1 ◆check release tests│
+ ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │ ────────────────────────────────────────────────────────────────────────────────
+ sample        1   1  │ check release tests
+                      │    ◆ waiting on you (background) · Which test suite?   sample · main · 6 prompts
+                      │    tokens in 1.2k · out 18.4k · cache w 96.0k · r 1.4M · 8K file · auto-named
+                      │      recap  Found the cause and fixed it; the tests pass. Nothing left.
+                      │      first  look at the failing test
+                      │       last  go ahead
+                      │      reply  Fixed. The test now passes on both platforms.
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+
+=== 160x40 ===
+ ↑↓ projects  24h all  │ ←→ session · type · ⇥ expand-reply · ↵ claude agents · ^g issues · ◆ 1 waiting on you · ? help · esc quit
+ ⌂ everything   1   1  │ 🔍 ▏  type to filter
+ ◆ waiting      1   1  │ 1/1 ◆check release tests│
+ ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │ ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ sample         1   1  │ check release tests
+                       │    ◆ waiting on you (background) · Which test suite?   sample · main · 6 prompts
+                       │    tokens in 1.2k · out 18.4k · cache w 96.0k · r 1.4M · 8K file · auto-named
+                       │      recap  Found the cause and fixed it; the tests pass. Nothing left.
+                       │      first  look at the failing test
+                       │       last  go ahead
+                       │      reply  Fixed. The test now passes on both platforms.
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+
+=== 50x12 ===
+ projects  │ ◆ 1 waiting on you · ? help
+ ⌂ everyt… │ 🔍 ▏  type to filter
+ ◆ waiting │ 1/1 ◆check release tests│
+ ╌╌╌╌╌╌╌╌  │ ─────────────────────────────────────
+ sample    │ check release tests
+           │    ◆ waiting on you (background)
+           │      Which test suite?
+           │ recap: Found the cause and fixed it;
+           │ the tests pass. Nothing left.
+           │ reply: Fixed. The test now passes on
+           │ both platforms.
+
+=== 49x12 ===
+window too small (need 50x12)
+◆ waiting · 1/1
+◆check release tests
+◆ waiting on you (background) · Which test suite?
+◆ 1 waiting on you · ↑↓ ←→ · ↵ claude agents · ?…
+=== 80x11 ===
+window too small (need 50x12)
+◆ waiting · 1/1
+◆check release tests
+◆ waiting on you (background) · Which test suite?
+◆ 1 waiting on you · ↑↓ ←→ · ↵ claude agents · ? help · esc quit

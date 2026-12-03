@@ -5,9 +5,9 @@
  ◆ waiting │  ↳ reply to "ship the release workflow"  and t…
  ╌╌╌╌╌╌╌╌  │ ───────────────────────────────────────────────
  web-app   │ ship the release workflow
- api       │    ○ recently updated · 3h ago · not running
- cli-tool  │    ▶ unfinished · recap says your move
- docs      │    cli-tool · feat/limiter · 31 prompts
+ api       │    ○ recently updated · 3h ago
+ cli-tool  │      live status not observed
+ docs      │    ▶ unfinished · recap says your move
  ╌╌╌╌╌╌╌╌  │ recap: Release workflow written and dry-run on
  🗄️ archi… │ a fork. Signing is undecided; the first tag is
            │ yours.
@@ -24,7 +24,7 @@
  ◆ waiting │  ↳ reply to "ship the release workflow"  and tag rc.1▏   ↵ send ·…
  ╌╌╌╌╌╌╌╌  │ ───────────────────────────────────────────────────────────────────
  web-app   │ ship the release workflow
- api       │    ○ recently updated · 3h ago · not running
+ api       │    ○ recently updated · 3h ago · live status not observed
  cli-tool  │    ▶ unfinished · recap says your move
  docs      │    cli-tool · feat/limiter · 31 prompts
  ╌╌╌╌╌╌╌╌  │    tokens in 2.1k · out 27.1k · cache w 129k · r 2.1M · 23K file
@@ -49,7 +49,7 @@
  ◆ waiting     1   1  │  ↳ reply to "ship the release workflow"  and tag rc.1▏   ↵ send · esc cancel
  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │ ────────────────────────────────────────────────────────────────────────────────
  web-app       2   2  │ ship the release workflow
- api           2   2  │    ○ recently updated · 3h ago · not running
+ api           2   2  │    ○ recently updated · 3h ago · live status not observed
  cli-tool      2   2  │    ▶ unfinished · recap says your move
  docs          ·   1  │    cli-tool · feat/limiter · 31 prompts
  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │    tokens in 2.1k · out 27.1k · cache w 129k · r 2.1M · 23K file · auto-named
@@ -76,7 +76,7 @@
  ◆ waiting      1   1  │  ↳ reply to "ship the release workflow"  and tag rc.1▏   ↵ send · esc cancel
  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │ ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
  web-app        2   2  │ ship the release workflow
- api            2   2  │    ○ recently updated · 3h ago · not running   cli-tool · feat/limiter · 31 prompts
+ api            2   2  │    ○ recently updated · 3h ago · live status not observed   cli-tool · feat/limiter · 31 prompts
  cli-tool       2   2  │    ▶ unfinished · recap says your move
  docs           ·   1  │    tokens in 2.1k · out 27.1k · cache w 129k · r 2.1M · 23K file · auto-named
  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │      recap  Release workflow written and dry-run on a fork. Signing is undecided; the first tag is yours.
@@ -118,7 +118,7 @@
  ╌╌╌╌╌╌╌╌  │ ─────────────────────────────────────
  web-app   │ ship the release workflow
  api       │    ○ recently updated · 3h ago
- cli-tool  │      not running
+ cli-tool  │      live status not observed
  docs      │    ▶ unfinished
  ╌╌╌╌╌╌╌╌  │      recap says your move
  ◆ 2 sessions started waiting on you: "fix login
@@ -129,7 +129,8 @@ window too small (need 50x12)
  ↳ reply to "ship the release workflow"  and tag…
 ⌂ everything · 4/7
 ○▶ship the release workflow
-○ recently updated · 3h ago · not running
+○ recently updated · 3h ago
+  live status not observed
 ◆ 1 waiting on you · ↑↓ ←→ · ↵ resume · ? help ·…
 === 80x11 ===
 window too small (need 50x12)
@@ -137,5 +138,5 @@ window too small (need 50x12)
  ↳ reply to "ship the release workflow"  and tag rc.1▏   ↵ send · esc cancel
 ⌂ everything · 4/7
 ○▶ship the release workflow
-○ recently updated · 3h ago · not running
+○ recently updated · 3h ago · live status not observed
 ◆ 1 waiting on you · ↑↓ ←→ · ↵ resume · ? help · esc quit
