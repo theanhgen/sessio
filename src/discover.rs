@@ -14,6 +14,7 @@ pub enum Source {
     Claude,
     Copilot,
     Codex,
+    Agy,
 }
 
 impl Source {
@@ -23,6 +24,7 @@ impl Source {
             Source::Claude => "claude",
             Source::Copilot => "copilot",
             Source::Codex => "codex",
+            Source::Agy => "agy",
         }
     }
 
@@ -46,6 +48,34 @@ pub struct Row {
     /// such folder; the model derives one from its cwd.
     pub dir: String,
     pub source: Source,
+    /// An agy row comes from the shared catalog, even when its native body file is absent.
+    pub summary: Option<Box<crate::agy::Summary>>,
+}
+
+impl Row {
+    pub fn head(&self) -> crate::parse::Head {
+        match self.source {
+            Source::Claude => crate::parse::head(&self.file),
+            Source::Copilot => crate::copilot::head(&self.file),
+            Source::Codex => crate::codex::head(&self.file),
+            Source::Agy => crate::parse::Head {
+                custom: self.summary.as_ref().and_then(|s| s.title.clone()),
+                cwd: self.summary.as_ref().and_then(|s| s.cwd.clone()),
+                ..Default::default()
+            },
+        }
+    }
+}
+
+pub(crate) fn valid_uuid(id: &str) -> bool {
+    id.len() == 36
+        && id.bytes().enumerate().all(|(i, b)| {
+            if matches!(i, 8 | 13 | 18 | 23) {
+                b == b'-'
+            } else {
+                b.is_ascii_hexdigit()
+            }
+        })
 }
 
 /// The other machine this process reads, when it was started with `--host <name>`. Set once,
@@ -145,6 +175,7 @@ pub fn scan(root: &Path) -> Vec<Row> {
                 file: path,
                 dir: dir_name.clone(),
                 source: Source::Claude,
+                summary: None,
             });
         }
     }
@@ -162,6 +193,8 @@ pub fn scan_all() -> Vec<Row> {
     if host().is_none() {
         rows.extend(crate::copilot::scan(&crate::copilot::root()));
         rows.extend(crate::codex::scan(&crate::codex::home().join("sessions")));
+        #[cfg(not(target_arch = "wasm32"))]
+        rows.extend(crate::agy::scan());
     }
     rows.sort_by_key(|r| std::cmp::Reverse(r.mtime));
     rows
@@ -291,6 +324,7 @@ mod tests {
                 size: 0,
                 dir: "d".into(),
                 source: Source::Claude,
+                summary: None,
             })
             .collect();
         let extra = vec![PathBuf::from("/t/300.jsonl")];

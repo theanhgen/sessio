@@ -30,16 +30,8 @@ fn digits(s: &str, width: usize) -> bool {
 fn file_id(path: &Path) -> Option<&str> {
     let stem = path.file_stem()?.to_str()?.strip_prefix("rollout-")?;
     let (prefix, id) = stem.split_at_checked(stem.len().checked_sub(36)?)?;
-    (path.extension()? == "jsonl"
-        && prefix.ends_with('-')
-        && id.bytes().enumerate().all(|(i, b)| {
-            if matches!(i, 8 | 13 | 18 | 23) {
-                b == b'-'
-            } else {
-                b.is_ascii_hexdigit()
-            }
-        }))
-    .then_some(id)
+    (path.extension()? == "jsonl" && prefix.ends_with('-') && crate::discover::valid_uuid(id))
+        .then_some(id)
 }
 
 pub fn key_for(rel: &Path) -> Option<String> {
@@ -76,6 +68,7 @@ pub fn scan(sessions: &Path) -> Vec<Row> {
                     mtime: mtime_ms(&meta),
                     dir: String::new(),
                     source: Source::Codex,
+                    summary: None,
                 });
             }
         }

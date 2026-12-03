@@ -96,7 +96,7 @@ def make_home():
 
     bindir = os.path.join(root, "stubs")
     os.makedirs(bindir)
-    for name in ["claude", "copilot", "codex", "gh", "git", "open", "xdg-open", "osascript", "notify-send"]:
+    for name in ["claude", "copilot", "codex", "agy", "gh", "git", "open", "xdg-open", "osascript", "notify-send"]:
         write_stub(bindir, name)
 
     # One running session, stopped on a question: `sleep` behind a symlink named `claude` (a

@@ -1,7 +1,7 @@
 {
   "name": "sessio",
   "version": "1.7.0",
-  "description": "Find the coding-agent session you left and pick it back up: a terminal dashboard and CLI for Claude Code, GitHub Copilot CLI and Codex CLI sessions.",
+  "description": "Find the coding-agent session you left and pick it back up: a terminal dashboard and CLI for Claude Code, GitHub Copilot CLI, Codex CLI and Antigravity CLI sessions.",
   "keywords": [
     "claude",
     "claude-code",

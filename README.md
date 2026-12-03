@@ -7,7 +7,7 @@
 
 # sessio
 
-**Find the coding-agent session you left, and pick it back up — [Claude Code](https://claude.com/claude-code), [GitHub Copilot CLI](https://github.com/features/copilot/cli) and [Codex CLI](https://github.com/openai/codex), from the terminal.**
+**Find the coding-agent session you left, and pick it back up — [Claude Code](https://claude.com/claude-code), [GitHub Copilot CLI](https://github.com/features/copilot/cli), [Codex CLI](https://github.com/openai/codex) and Antigravity CLI (`agy`), from the terminal.**
 
 🌐 **[Website](https://theanhgen.github.io/sessio/)** · 📦 **[npm](https://www.npmjs.com/package/sessio)**
 
@@ -65,7 +65,7 @@ Every [release](https://github.com/theanhgen/sessio/releases) has a `.tar.gz` pe
 
 - **Node.js ≥ 16** — only to install from npm. sessio itself is a native binary with no runtime
   dependencies; Homebrew, `cargo install` and the prebuilt archives don't need node at all.
-- **Claude Code**, **GitHub Copilot CLI** or **Codex CLI**, with its command on your PATH to resume
+- **Claude Code**, **GitHub Copilot CLI**, **Codex CLI** or **Antigravity CLI**, with its command on your PATH to resume
 - **ripgrep** (optional) for `^f` full-text search
 - **terminal-notifier** (optional, macOS) so a click on a waiting notification opens that session's window
 - **Ghostty 1.3+** (optional, macOS) for `↵` switching to a running session, `^o` and `^n` in a new
@@ -82,10 +82,10 @@ Every [release](https://github.com/theanhgen/sessio/releases) has a `.tar.gz` pe
 - **Counts in the project panel** — beside every tab, right-aligned: sessions touched in the last 24 hours (`·` for none), then all of them. The panel drops the numbers before it abbreviates a name.
 - **`⏸ open` tab** — "pick up where you left off": surfaces unfinished sessions (Claude ended asking/proposing and you didn't answer, a prompt got no reply, Claude's recap says the move is yours, or the folder has uncommitted git changes — marked on that folder's newest session). Open sessions are marked with an amber `▶` in any view, and the preview says which reason applies: `▶ unfinished · your prompt got no reply`.
 - **`◆ waiting` tab** — right below `⏸ open`, while any running session has stopped on a question or permission prompt: exactly those sessions, one `↑↓` away. It disappears again once nothing is waiting. The key bar counts them exactly (`◆ 3 waiting on you`) and never drops that hint, however narrow the window.
-- **🔍 Type to filter** — narrows the selected tab among the 300 most recent sessions plus your pins. Type a branch, part of the working directory, a source (`claude`, `copilot`, `codex`), or words from the alias, native title, project or first prompt. Paste a full `source:id` or native id to put that session first. Exact aliases come next, then literal matches; only if none match does sessio show fuzzy matches (`3 fuzzy matches · none exact`). `^w` (or `⌥⌫`) drops a word; `^u` (or `⌘⌫`) clears the query.
-- **`^f` full-text search** — greps the full transcript body for the query, across *all* supported sessions on disk, including ones older than the 300 the list browses. Only the conversation counts: your prompts, the replies, tool calls and their output, and titles recorded in the transcript. What the agent injects around it (the skill and tool lists, CLAUDE.md, `<system-reminder>` blocks, copies of API requests) is the same in nearly every session, so a match there is ignored. The query row turns to `search in text · all sessions` and shows `searching…`, the match count, or `✗ failed` with the reason in the feedback row. `esc` goes back to filtering the same query. An empty list says why — no sessions yet, nothing in this tab, no filter match, no transcript match — and which key gets you out.
+- **🔍 Type to filter** — narrows the selected tab among the 300 most recent sessions plus your pins. Type a branch, part of the working directory, a source (`claude`, `copilot`, `codex`, `agy`), or words from the alias, native title, project, first prompt or agy preview. Paste a full `source:id` or native id to put that session first. Exact aliases come next, then literal matches; only if none match does sessio show fuzzy matches (`3 fuzzy matches · none exact`). `^w` (or `⌥⌫`) drops a word; `^u` (or `⌘⌫`) clears the query.
+- **`^f` full-text search** — greps Claude, Copilot and Codex transcripts on disk, including ones older than the 300 the list browses. Only the conversation counts: your prompts, the replies, tool calls and their output, and titles recorded in the transcript. What the agent injects around it (the skill and tool lists, CLAUDE.md, `<system-reminder>` blocks, copies of API requests) is the same in nearly every session, so a match there is ignored. The query row turns to `search in text · all sessions` and shows `searching…`, the match count, or `✗ failed` with the reason in the feedback row. `esc` goes back to filtering the same query. An empty list says why — no sessions yet, nothing in this tab, no filter match, no transcript match — and which key gets you out.
 - **`^a` archive** — hides a session you're done with from every tab; press again to unarchive. Archived sessions collect in a `🗄 archived` tab (you can still resume from there). The feedback row names the session and says how to get it back (`↑↓ to 🗄 archived, then ^a`). **A session you work in again comes back out on its own** — archiving records when you hid it, and anything written to afterwards is un-hidden on the next refresh. This is a sessio-local declutter list only — the transcript files are never touched, so `claude --resume` still works and Claude's own cleanup still applies.
-- **Live refresh** — the list updates every 2s. `●` and `○` show transcript age. `◉` means sessio observed an attached Claude process (registry checked against `ps`) or a fresh background job reported `running`. Without an applicable job or attached process, local Claude says `not running`. Copilot, Codex and pulled `--host` rows say `status unknown`.
+- **Live refresh** — the list updates every 2s. `●` and `○` show session age. `◉` means sessio observed an attached Claude process (registry checked against `ps`) or a fresh background job reported `running`. Without an applicable job or attached process, local Claude says `not running`. Copilot, Codex, agy and pulled `--host` rows say `status unknown`.
 - **Background Claude jobs** — a record in `$CLAUDE_CONFIG_DIR/jobs/<job>/state.json` (default `~/.claude/jobs`) annotates its existing Claude transcript, never adds a session. sessio ignores reports older than seven days or older than the transcript's last write. A `blocked` job joins `◆ waiting` and shows its question, or `reason not reported`. Failed jobs say `✗ failed (background)`; `done` and other states appear as words, not live marks. Open these sessions with `claude agents`, not resume, reply or kill. `SESSIO_AGENTS=0` turns job detection off.
 - **`◆` tells you when a session starts waiting on you** — while the dashboard is open, a running session that flips to `waiting` (a permission prompt, a question) posts a macOS notification titled `sessio`, naming the session and what it is waiting for, and shows the same line in the feedback row at the bottom of the window. One wait is one notification however long it lasts; several flipping in the same refresh are one notification that counts them. Sessions already waiting when sessio starts are not announced. With [terminal-notifier](https://github.com/julienXX/terminal-notifier) installed (`brew install terminal-notifier`) the notification carries sessio's icon, and **clicking it brings that session's Ghostty window forward**, the same switch `↵` makes; without it the notification comes from AppleScript and a click only opens Script Editor. Off the Mac it rings the terminal bell instead. `SESSIO_NOTIFY=0` turns it off.
 - **Feedback row** — what a key did (resumed, refused, failed, `↵ again` to confirm) appears on the bottom row, the full width of the window, instead of pushing hints off the key bar; a long message wraps onto a second row. Every message about a session names it (`"fix login redirect…" is running (pid 4242 · ttys009 · busy) — …`), so it still makes sense after you have moved on, and a result that arrives later — a reply, a `^k` — names the session it is about. Green means it happened; in progress is marked `⏳`, refused is yellow, failed is red with `✗`.
@@ -100,7 +100,7 @@ Every [release](https://github.com/theanhgen/sessio/releases) has a `.tar.gz` pe
 - **`^k` end a stale session** — a `claude` left open in a forgotten window keeps running and keeps the session `◉`. When one has been running with its transcript untouched for more than 48 hours, the preview says `stale · idle Nd` beside `◉ running`, and `^k` ends it: the first press names the pid, tty and idle time, a second `^k` sends it `SIGTERM`. Anything else is refused with the reason — not running, active within the last 48 hours, `busy` mid-turn, or `waiting` on you. Just before signalling, sessio re-reads `ps` to check the pid is still that session's `claude` (not a recycled pid), and it never ends the session it is itself running inside. It waits up to 3s and says whether the process went; it never escalates to `SIGKILL`.
 - **`^g` GitHub issues** — the preview counts the open issues of the highlighted session's repo (`⚑ 12 open issues · owner/repo`); `^g` swaps the preview for the list, `↑↓` walks it, `↵` opens one in the browser, `esc` or `^g` goes back. Fetched through `gh` in the background and cached for five minutes, so the dashboard never waits on the network; a folder without a GitHub `origin` shows nothing.
 - **`^n` new session** — starts a fresh `claude` in the highlighted session's folder: a new window under Ghostty (it says why and stays put if it can't), this window everywhere else.
-- **`?` help** — the keys, then a status legend grouped by what each mark is evidence of: a process attached (`◆ waiting`, `◉ running`, `stale`), the transcript's age (`●` `○`), unfinished work (`▶` and its reasons), another agent (`copilot`, `codex`). Any key closes it.
+- **`?` help** — the keys, then a status legend grouped by what each mark is evidence of: a process attached (`◆ waiting`, `◉ running`, `stale`), the session's age (`●` `○`), unfinished work (`▶` and its reasons), another agent (`copilot`, `codex`, `agy`). Any key closes it.
 - **Explicit updates** — for an npm install, `sessions --update` checks npm and updates a writable global install; a Homebrew or Cargo binary prints how to update it instead. Launching sessio never mutates your global install or a git checkout.
 
 ## Sources
@@ -130,7 +130,15 @@ sessio lists local sessions newest first, grouped by folder:
   moves it to the archive; unarchiving returns it to helpers. No parent session is inferred.
   Running detection, reply, follow, kill and digest activity are Claude-only. SQLite-only history is not read.
 
-Missing sources are skipped. All three share the same 300-session browse cap; the dashboard also loads older bookmarks.
+- **Antigravity CLI (`agy`)** — `~/.gemini/antigravity-cli/conversation_summaries.db`, read-only.
+  `sessions ls --source agy` lists conversations by their own update time, including those
+  without a body file. Filter by title, saved preview or folder; `sessions show agy:<id>`
+  shows the preview as a **summary**, not a prompt or reply. `↵` resumes with
+  `agy --conversation <id>`. JSON rows have `summary_only: true`; `transcript` names the
+  backing catalog, and `prompts` in `show` is `null`. `tail`, `^f` / `find --text`,
+  new-reply marks and live detection do not read agy bodies.
+
+Missing sources are skipped. All four share the same 300-session browse cap; the dashboard also loads older bookmarks.
 
 ## Keys
 
@@ -141,10 +149,10 @@ Missing sources are skipped. All three share the same 300-session browse cap; th
 | type | filter the newest 300 plus pins by alias, title, project, first prompt, branch, cwd, source or exact ref, within the selected tab |
 | `^w` / `⌥⌫` | delete the last word of the query |
 | `^u` / `⌘⌫` | clear the whole query |
-| `^f` | full-text search the current query across every transcript on disk, past the 300 too (needs ripgrep) |
+| `^f` | full-text search Claude, Copilot and Codex transcripts on disk, past the 300 too (needs ripgrep). For agy summaries, type to filter instead |
 | `^a` | archive / unarchive the selected session (sessio-local hide only) |
 | `^r` | send one Claude turn without opening it; `sessions reply --json` returns the answer to a script |
-| `^t` | follow the selected running Claude session, read-only; any move stops following. For a one-time read of any source, use `sessions tail <ref>` |
+| `^t` | follow the selected running Claude session, read-only; any move stops following. For a one-time transcript read, use `sessions tail <ref>` (agy: `show` for the summary) |
 | `^g` | open GitHub issues for the session's repo (needs `gh`); `↵` opens one in the browser |
 | `⇥` / `^e` | give the latest reply more room (hides the first/last prompts), or back |
 | `PgUp` / `PgDn` | scroll the latest reply a page; only the reply moves |
@@ -190,7 +198,7 @@ sessions pull lansium              # copy another Mac's transcripts here over ss
 sessions digest --host lansium     # what happened over there; `sessions --host lansium` browses it
 ```
 
-- **Session refs** identify the source as well as the native id: `claude:<id>`, `copilot:<id>` or `codex:<id>`.
+- **Session refs** identify the source as well as the native id: `claude:<id>`, `copilot:<id>`, `codex:<id>` or `agy:<id>`.
   A unique bare id or prefix still works. `ls` and `find` print eight characters when enough,
   more when needed, and include the source if two agents used the same id. An ambiguous ref
   lists qualified candidates instead of picking one, even for an action like `reply`.
@@ -224,7 +232,7 @@ sessions digest --host lansium     # what happened over there; `sessions --host 
   the request is still short. A complete short file has no warning. This is not a terminal
   screen: a waiting dialog need not be in the transcript.
 - **Filters** for `ls` and `find`: `-p`/`--project <name>`, `--here`, `--open`, `--running`,
-  `--waiting`, `--archived`, `--helpers`, `-n`/`--limit <N>`, `--source <claude|copilot|codex>`.
+  `--waiting`, `--archived`, `--helpers`, `-n`/`--limit <N>`, `--source <claude|copilot|codex|agy>`.
   By default, `ls` and metadata `find` omit helper runs. `--helpers` adds them; `--source codex`
   includes both ordinary Codex and helper runs. `find` with a full native id or `source:id` and
   `find --text` can return a matching helper even beyond the browse cap. Other filters still
@@ -368,7 +376,7 @@ quit it and start `sessions` again.
 
 ## How it works
 
-`sessio` reads Claude Code's transcript files at `~/.claude/projects/**/*.jsonl` (or under `$CLAUDE_CONFIG_DIR` if you've relocated it), Copilot CLI's `events.jsonl` files and Codex CLI's dated rollouts. Claude process evidence comes from `~/.claude/sessions` and `ps`; background state comes from job records, re-parsed only when their mtime changes. Browsing reads the 300 most recent sessions plus bookmarks; full-text search also loads older matches.
+`sessio` reads Claude Code's transcript files at `~/.claude/projects/**/*.jsonl` (or under `$CLAUDE_CONFIG_DIR` if you've relocated it), Copilot CLI's `events.jsonl` files, Codex CLI's dated rollouts and Antigravity CLI's summary catalog. Claude process evidence comes from `~/.claude/sessions` and `ps`; background state comes from job records, re-parsed only when their mtime changes. Browsing reads the 300 most recent sessions plus bookmarks; full-text search also loads older transcript matches.
 
 The list checks the last 64 KiB of each Claude transcript for `/rename`, so you can find a newly renamed session without opening its preview. `show` reads the whole transcript, including renames between the list's head and tail reads.
 

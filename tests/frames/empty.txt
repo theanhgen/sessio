@@ -3,8 +3,8 @@
  ⌂ everyt… │ 🔍 ▏  type to filter
            │   no sessions yet
            │   Reads ~/.claude/projects, ~/.copilot/session…
-           │   Start claude, copilot or codex in a folder;…
-           │
+           │   Antigravity summaries: ~/.gemini/antigravity…
+           │   Start claude, copilot, codex or agy in a fol…
            │
            │
            │
@@ -22,8 +22,8 @@
  ⌂ everyt… │ 🔍 ▏  type to filter
            │   no sessions yet
            │   Reads ~/.claude/projects, ~/.copilot/session-state and ~/.codex/…
-           │   Start claude, copilot or codex in a folder; it shows up here wit…
-           │
+           │   Antigravity summaries: ~/.gemini/antigravity-cli.
+           │   Start claude, copilot, codex or agy in a folder; it shows up her…
            │
            │
            │
@@ -47,8 +47,8 @@
  ⌂ everything  ·   0  │ 🔍 ▏  type to filter
                       │   no sessions yet
                       │   Reads ~/.claude/projects, ~/.copilot/session-state and ~/.codex/sessions.
-                      │   Start claude, copilot or codex in a folder; it shows up here within 2s.
-                      │
+                      │   Antigravity summaries: ~/.gemini/antigravity-cli.
+                      │   Start claude, copilot, codex or agy in a folder; it shows up here within 2s.
                       │
                       │
                       │
@@ -74,8 +74,8 @@
  ⌂ everything   ·   0  │ 🔍 ▏  type to filter
                        │   no sessions yet
                        │   Reads ~/.claude/projects, ~/.copilot/session-state and ~/.codex/sessions.
-                       │   Start claude, copilot or codex in a folder; it shows up here within 2s.
-                       │
+                       │   Antigravity summaries: ~/.gemini/antigravity-cli.
+                       │   Start claude, copilot, codex or agy in a folder; it shows up here within 2s.
                        │
                        │
                        │
@@ -115,8 +115,8 @@
  ⌂ everyt… │ 🔍 ▏  type to filter
            │   no sessions yet
            │   Reads ~/.claude/projects, ~/.copil…
-           │   Start claude, copilot or codex in…
-           │
+           │   Antigravity summaries: ~/.gemini/a…
+           │   Start claude, copilot, codex or ag…
            │
            │
            │

@@ -1,13 +1,14 @@
 ---
 name: sessio
-description: Find, inspect and resume past Claude Code, GitHub Copilot CLI and Codex CLI sessions, and reply to Claude Code ones, with the `sessions` CLI. Use when the user asks what they were working on, wants an earlier session back ("the one where we fixed the login bug", "what did I do in this repo yesterday"), asks what is unfinished or which sessions are waiting on them, needs a session's id or resume command, or wants to send a message to another session without opening it.
+description: Find, inspect and resume past Claude Code, GitHub Copilot CLI, Codex CLI and Antigravity CLI sessions, and reply to Claude Code ones, with the `sessions` CLI. Use when the user asks what they were working on, wants an earlier session back ("the one where we fixed the login bug", "what did I do in this repo yesterday"), asks what is unfinished or which sessions are waiting on them, needs a session's id or resume command, or wants to send a message to another session without opening it.
 ---
 
 # sessio
 
 `sessions` reads Claude Code's local transcripts (`~/.claude/projects`, or `$CLAUDE_CONFIG_DIR/projects`),
-GitHub Copilot CLI's (`~/.copilot/session-state`) and Codex CLI's dated rollouts
-(`$CODEX_HOME/sessions`, normally `~/.codex/sessions`) when those folders exist.
+GitHub Copilot CLI's (`~/.copilot/session-state`), Codex CLI's dated rollouts
+(`$CODEX_HOME/sessions`, normally `~/.codex/sessions`) and Antigravity CLI's summary catalog
+(`~/.gemini/antigravity-cli/conversation_summaries.db`) when present.
 A bare `sessions` opens an interactive dashboard: **never run it without a subcommand**, it needs a
 terminal and exits without one. Everything below is non-interactive.
 
@@ -30,7 +31,8 @@ Always pass `--json` and parse it. `ls` and `find` return at most 20 sessions un
 | `sessions ls --pinned --json` | local bookmarks, newest first, including older sessions and pinned helpers |
 | `sessions ls --running --json` | sessions with an observed Claude process or a fresh running/blocked background job |
 | `sessions ls --helpers --json` | ordinary sessions plus Claude Code companion and non-interactive `codex exec` runs |
-| `sessions ls --source codex --json` | only Codex rows, helpers included; `claude` and `copilot` are the other valid sources |
+| `sessions ls --source codex --json` | only Codex rows, helpers included; `claude`, `copilot` and `agy` are the other valid sources |
+| `sessions find "<words>" --source agy --json` | find an Antigravity conversation by its title, saved preview or folder; use `show` for the summary, not `tail` or `find --text` |
 | `sessions find "<words>" --json` | search alias, native title, project, first prompt, branch, cwd or source; a full native id or qualified ref ranks first, then an exact alias |
 | `sessions find --text "<term>" --json` | search the conversation of every transcript (prompts, replies, tool calls and output), older ones too (needs `rg`); the injected skill/tool lists don't match |
 | `sessions show <ref> --json` | one session in full: recap, summary, first and last prompt, last reply |
@@ -76,12 +78,15 @@ pulled paths aren't evidence of local repository membership.
 }
 ```
 
-- `source`: `claude`, `copilot` or `codex`. A Copilot `transcript` is its `events.jsonl`; a Codex
+- `source`: `claude`, `copilot`, `codex` or `agy`. A Copilot `transcript` is its `events.jsonl`; a Codex
   `transcript` is its rollout. A Codex helper has `"helper": true` and `"via": "claude"`
   (Claude Code companion) or `"via": "exec"` (`codex_exec`). Interactive `codex-tui`, missing
   and unknown origins have neither field. `via` identifies the launcher, not a parent session;
-  use the row's own ref for show, tail or resume. For both non-Claude sources `running: null`
+  use the row's own ref for show, tail or resume. For non-Claude sources `running: null`
   means *not detected*. Reply, follow and kill are Claude-only.
+- An agy row has `summary_only: true`. `transcript` points to the shared catalog, not a
+  readable message log. `show` puts the saved preview in `summary`; `prompts`, the prompt/reply
+  fields and `tokens` are `null`. Don't infer an empty conversation or a stopped agent.
 - `title`: for Claude, `ls` and `find` prefer the last `/rename` in the final 64 KiB over an
   early title or the first prompt. `show` also sees renames between the two reads.
 - `alias`: a private sessio label, or `null`. The dashboard displays it first; JSON `title`
@@ -104,7 +109,7 @@ pulled paths aren't evidence of local repository membership.
   is the best single answer to "where did I leave this".
 
 Use the full `ref` from a JSON row for the next command, not just its `id`. A ref is
-`claude:<id>`, `copilot:<id>` or `codex:<id>`; a unique bare id or prefix also works. Ambiguity lists
+`claude:<id>`, `copilot:<id>`, `codex:<id>` or `agy:<id>`; a unique bare id or prefix also works. Ambiguity lists
 qualified candidates, even when two agents used the same full id. If the row has `host`,
 pass `--host <host>` with its ref when reading it; do not drop the host to try a local action.
 
@@ -140,7 +145,7 @@ the command for the user to run **on that host**. Actual resume, `reply`, `name`
   run in that folder. If no object was printed, read stderr for the lookup error.
   No focus, launch or interactive terminal is needed.
   `sessions resume <id> --print` prints `cd -- '<dir>' && claude --resume '<id>'`
-  (for Copilot, `copilot --resume='<id>'`; for Codex, `codex resume '<id>'`).
+  (for Copilot, `copilot --resume='<id>'`; for Codex, `codex resume '<id>'`; for Antigravity, `agy --conversation '<id>'`).
   For a matched background job it prints `claude agents` instead; neither `--force`, `reply`
   nor `kill` takes over a managed job. Give the printed command to the user.
   Do not run `sessions resume <id>` yourself: it replaces the

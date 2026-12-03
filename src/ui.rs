@@ -490,6 +490,9 @@ impl App {
     /// Lazily full-read the highlighted session for its preview.
     fn ensure_detail(&mut self) {
         let Some(i) = self.selected() else { return };
+        if self.items[i].source == Source::Agy {
+            return; // the catalog scan already supplied the whole preview
+        }
         let (key, stamp, source) = (
             self.items[i].key.clone(),
             detail_stamp(&self.items[i]),
@@ -547,6 +550,17 @@ impl App {
         }
     }
 
+    fn toggle_expand(&mut self) {
+        if self
+            .selected()
+            .is_some_and(|i| self.items[i].source == Source::Agy)
+        {
+            self.say(Tone::Warning, "summary only · no reply to expand".into());
+        } else {
+            self.expand = !self.expand;
+        }
+    }
+
     /// `PgUp` / `PgDn`: move the latest reply's window a page, less a line kept for context. Only
     /// the reply moves — never the project or the session — and only while it is on screen and
     /// taller than its window.
@@ -598,14 +612,15 @@ impl App {
         if self.items[i].source != Source::Claude {
             // `claude -p --resume` is the only headless turn there is; Copilot has no equivalent
             // sessio drives.
-            let agent = if self.items[i].source == Source::Codex {
-                "Codex"
-            } else {
-                "Copilot"
+            let agent = match self.items[i].source {
+                Source::Copilot => "a Copilot",
+                Source::Codex => "a Codex",
+                Source::Agy => "an Antigravity",
+                Source::Claude => unreachable!(),
             };
             self.say(
                 Tone::Warning,
-                format!("{who} is a {agent} session: ^r is Claude-only · ↵ resumes"),
+                format!("{who} is {agent} session: ^r is Claude-only · ↵ resumes"),
             );
         } else if let Some(live) = self.items[i].live(&self.live) {
             // The guard ↵ already uses: there is no safe way to put text into the stdin of a
@@ -1369,8 +1384,8 @@ fn key_step(app: &mut App, k: KeyEvent) -> Step {
         KeyCode::Char('r') if ctrl => app.begin_reply(),
         KeyCode::Char('t') if ctrl => app.toggle_follow(),
         KeyCode::Char('k') if ctrl => app.kill_key(),
-        KeyCode::Tab => app.expand = !app.expand,
-        KeyCode::Char('e') if ctrl => app.expand = !app.expand,
+        KeyCode::Tab => app.toggle_expand(),
+        KeyCode::Char('e') if ctrl => app.toggle_expand(),
         // The reply scrolls on the page keys, which nothing else here uses: the arrows already
         // mean project and session, and they keep meaning that.
         KeyCode::PageDown => app.scroll_reply(true),
@@ -2107,6 +2122,8 @@ fn header(app: &App, cols: usize) -> Line<'static> {
         } else {
             Seg { p: 5, t: Cow::Borrowed("^a archive"), accent: false }
         });
+    }
+    if acts.is_some_and(|it| it.source != Source::Agy) {
         segs.push(if app.expand {
             Seg { p: 4, t: Cow::Borrowed("⇥ collapse"), accent: true }
         } else {
@@ -2422,13 +2439,15 @@ fn empty_state(app: &App, state: &QueryState) -> (String, Vec<String>) {
             "no sessions yet".into(),
             vec![
                 "Reads ~/.claude/projects, ~/.copilot/session-state and ~/.codex/sessions.".into(),
-                "Start claude, copilot or codex in a folder; it shows up here within 2s.".into(),
+                "Antigravity summaries: ~/.gemini/antigravity-cli.".into(),
+                "Start claude, copilot, codex or agy in a folder; it shows up here within 2s."
+                    .into(),
             ],
         ),
         QueryState::Browse => ("no sessions here".into(), vec!["↑↓ picks another project".into()]),
         QueryState::Filter { .. } => {
             let text = if rg_found() {
-                "^f searches the full text of every session instead".to_string()
+                "^f searches transcript text instead (except agy summaries)".to_string()
             } else {
                 format!("^f would search the full text, but needs ripgrep: {}", search::INSTALL_HINT)
             };
@@ -2851,7 +2870,13 @@ fn preview(
     if STATE_INDENT + UnicodeWidthStr::width(about.as_str()) > w {
         about = format!("{tokens}{} file", size_fmt(it.size));
     }
-    parts.push(Part { id: "about", shed: Some(1), lines: vec![fact(Span::styled(about, dim()))] });
+    if it.source != Source::Agy {
+        parts.push(Part {
+            id: "about",
+            shed: Some(1),
+            lines: vec![fact(Span::styled(about, dim()))],
+        });
+    }
 
     // The recap is newer, shorter and says whose move it is — prefer it over the compact
     // summary. The full read supersedes the tail read once it lands.
@@ -2901,7 +2926,7 @@ fn preview(
 
     // The conversation's two ends: what it was for, and where you left off. A full turn-by-turn
     // tail was tried here and read as a wall. `⇥` gives their rows to the reply.
-    if !app.expand {
+    if !app.expand && it.source != Source::Agy {
         let label = format!("first {}", it.first_ts.as_deref().map(since).unwrap_or_default());
         let first = it.first.as_deref().unwrap_or("");
         let lines = plain_block(label.trim_end(), dim(), first, labels, prose, 2);
@@ -2968,8 +2993,19 @@ fn preview(
     let mut view = None;
     match reply {
         None => {
-            let note = if detail.is_none() { "reading transcript…" } else { "no reply yet" };
-            lines.extend(framed("", dim(), vec![Line::from(Span::styled(note, dim()))], labels));
+            let note = if it.source == Source::Agy {
+                "summary only · body not read"
+            } else if detail.is_none() {
+                "reading transcript…"
+            } else {
+                "no reply yet"
+            };
+            lines.extend(framed(
+                "",
+                dim(),
+                vec![Line::from(Span::styled(note, dim()))],
+                labels,
+            ));
         }
         Some((label, body)) if body.len() <= left.max(1) => {
             lines.extend(framed(&label, theme::voice(), body, labels));
@@ -3552,7 +3588,7 @@ fn help_lines(cols: usize, rows: usize) -> Vec<Line<'static>> {
     v.push(Line::from(vec![
         Span::styled(format!("{:<7}", "^f"), key),
         if cfg!(target_arch = "wasm32") || rg_found() {
-            Span::raw("search all text, ⚙ helpers too")
+            Span::raw("search transcripts, ⚙ helpers too")
         } else {
             Span::raw(format!("needs ripgrep: {}", search::INSTALL_HINT))
         },
@@ -3638,10 +3674,26 @@ fn help_lines(cols: usize, rows: usize) -> Vec<Line<'static>> {
             Span::styled("○", theme::recent()),
             Span::raw("        written in last 5 min / 24 h · ✦ new reply since preview"),
         ]),
-        group("unfinished", Span::styled("▶", theme::attention()), "your prompt got no reply · its recap says your move ·"),
-        group("", Span::raw(""), "Claude asked or proposed next (for 3 days) · uncommitted"),
-        group("", Span::raw(""), "changes in its folder (git WIP, newest session there)"),
-        group("agent", Span::styled("copilot/codex ", theme::agent_tag()), "refs copilot:<id>, codex:<id>; no live, ^r, ^t or ^k"),
+        group(
+            "unfinished",
+            Span::styled("▶", theme::attention()),
+            "your prompt got no reply · its recap says your move ·",
+        ),
+        group(
+            "",
+            Span::raw(""),
+            "Claude asked or proposed next (for 3 days) · uncommitted",
+        ),
+        group(
+            "",
+            Span::raw(""),
+            "changes in its folder (git WIP, newest session there)",
+        ),
+        group(
+            "agent",
+            Span::styled("copilot/codex/agy ", theme::agent_tag()),
+            "agy:<id> summary only · no live, ^r, ^t or ^k",
+        ),
     ]);
     if v.len() > rows && rows > 0 {
         v.truncate(rows - 1);
@@ -6967,10 +7019,10 @@ pub mod demo {
             ),
             ("↵", None) => format!(
                 "nothing resumed · ↵ runs {} for {who} in {cwd}",
-                if it.source == Source::Codex {
-                    "codex resume".into()
-                } else {
-                    format!("{} --resume", it.source.as_str())
+                match it.source {
+                    Source::Codex => "codex resume".into(),
+                    Source::Agy => "agy --conversation".into(),
+                    s => format!("{} --resume", s.as_str()),
                 }
             ),
             _ => format!("no window opened · under Ghostty ^o resumes {who} in a new window"),
@@ -6990,6 +7042,7 @@ pub mod demo {
         let keys = app
             .items
             .iter()
+            .filter(|it| it.source != Source::Agy)
             .filter(|it| {
                 let d = it.detail.as_ref();
                 [
@@ -7121,7 +7174,7 @@ pub mod demo {
                     );
                 }
             }
-            "Tab" | "^e" => app.expand = !app.expand,
+            "Tab" | "^e" => app.toggle_expand(),
             "PageDown" => app.scroll_reply(true),
             "PageUp" => app.scroll_reply(false),
             "ArrowUp" => app.step_project(-1),

@@ -20,6 +20,7 @@ pub fn resume_argv(source: Source, id: &str) -> Vec<String> {
         // read as something else.
         Source::Copilot => vec!["copilot".into(), format!("--resume={id}")],
         Source::Codex => vec!["codex".into(), "resume".into(), id.into()],
+        Source::Agy => vec!["agy".into(), "--conversation".into(), id.into()],
     }
 }
 
@@ -346,6 +347,7 @@ pub fn manual_command(cwd: Option<&Path>, source: Source, id: &str) -> String {
         Source::Claude => format!("claude --resume {}", shell_quote(id)),
         Source::Copilot => format!("copilot --resume={}", shell_quote(id)),
         Source::Codex => format!("codex resume {}", shell_quote(id)),
+        Source::Agy => format!("agy --conversation {}", shell_quote(id)),
     };
     format!("cd -- {} && {run}", shell_quote(&dir))
 }

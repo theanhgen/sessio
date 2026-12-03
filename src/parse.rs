@@ -429,6 +429,7 @@ fn tail_candidates(source: Source) -> &'static regex::bytes::Regex {
             &CODEX,
             r#""(?:input_text|output_text|function_call|custom_tool_call)""#,
         ),
+        Source::Agy => unreachable!("agy has no JSONL transcript"),
     };
     cache.get_or_init(|| Regex::new(pattern).expect("constant tail pattern"))
 }
@@ -442,6 +443,9 @@ pub(crate) fn appended_replies(
     from: u64,
     end: u64,
 ) -> std::io::Result<(u64, u64)> {
+    if source == Source::Agy {
+        return Err(std::io::Error::other(crate::agy::SUMMARY_ONLY));
+    }
     let mut f = File::open(path)?;
     f.seek(SeekFrom::Start(from))?;
     let mut reader = BufReader::new(f.take(end - from));
@@ -471,6 +475,7 @@ pub(crate) fn appended_replies(
             Source::Claude => assistant_reply(&o).is_some(),
             Source::Copilot => crate::copilot::assistant_reply(&o).is_some(),
             Source::Codex => matches!(crate::codex::tail_entry(&o), Some((Who::Assistant, _))),
+            Source::Agy => false,
         };
         if assistant {
             return Ok((cursor, cursor));
@@ -487,6 +492,9 @@ pub fn conversation_tail(
     max_bytes: u64,
     max_entries: usize,
 ) -> std::io::Result<ConversationTail> {
+    if source == Source::Agy {
+        return Err(std::io::Error::other(crate::agy::SUMMARY_ONLY));
+    }
     let file = File::open(path)?;
     let len = file.metadata()?.len();
     read_tail_snapshot(file, len, source, max_bytes, max_entries)
@@ -566,6 +574,7 @@ fn read_tail_snapshot(
                         push(who, text);
                     }
                 }
+                Source::Agy => unreachable!("agy has no JSONL transcript"),
             }
             if entries.len() == max_entries {
                 break 'grow false;

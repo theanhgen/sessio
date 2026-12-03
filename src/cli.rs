@@ -55,8 +55,9 @@ const PROJECT_MAX: usize = 20;
 
 pub fn usage() -> String {
     format!(
-        "sessio {} — find and resume past Claude Code, Copilot CLI and Codex CLI sessions.
+        "sessio {} — find and resume past Claude Code, Copilot CLI, Codex CLI and Antigravity CLI sessions.
 Codex runs launched by Claude Code or `codex exec` live in ⚙ helpers, not the default tabs.
+agy reads titles, workspaces and summaries only: use find or show, not find --text or tail.
 Running detection, reply, follow and kill are Claude-only.
 
 USAGE:
@@ -120,7 +121,7 @@ FILTERS (ls, find):
   --waiting              waiting on you    --archived   archived sessions only
   --pinned               ls only: local bookmarks, including helpers and sessions older
                          than the newest 300; archive hides a pin without removing it
-  --source <agent>       only claude, copilot or codex (codex includes helpers)
+  --source <agent>       only claude, copilot, codex or agy (codex includes helpers)
   --helpers              include helper runs alongside ordinary sessions; a full id/ref
                          in find or a find --text hit also includes the matching helper
   -n, --limit <N>        default {DEFAULT_LIMIT}, 0 for all
@@ -128,7 +129,7 @@ FILTERS (ls, find):
   --host <name>          read a pulled machine instead of this one (ls, find,
                          show, tail, digest, resume --check and the dashboard); read-only
 
-A <ref> is claude:<id>, copilot:<id> or codex:<id>. A unique id or prefix also works.
+A <ref> is claude:<id>, copilot:<id>, codex:<id> or agy:<id>. A unique id or prefix also works.
 ls prints a safe abbreviation; JSON rows give the full ref. For a pulled row,
 pass its --host separately.
 Marks: ◆ waiting on you · ◉ running · ▶ unfinished
@@ -405,12 +406,12 @@ fn parse(cmd: &str, raw: &[String]) -> Result<Opts, Fail> {
 }
 
 fn parse_source(name: &str) -> Result<Source, Fail> {
-    [Source::Claude, Source::Copilot, Source::Codex]
+    [Source::Claude, Source::Copilot, Source::Codex, Source::Agy]
         .into_iter()
         .find(|s| s.as_str() == name)
         .ok_or_else(|| {
             usage_err(format!(
-                "unknown session source '{name}' (claude, copilot or codex)"
+                "unknown session source '{name}' (claude, copilot, codex or agy)"
             ))
         })
 }
@@ -596,6 +597,12 @@ fn list(o: &Opts, query: Option<&str>) -> Result<(), Fail> {
     // --text greps every transcript on disk, and its matches are loaded even past the 300 cap.
     let files: Option<HashSet<PathBuf>> = match query.filter(|_| o.text) {
         Some(q) => {
+            if o.source == Some(Source::Agy) {
+                return Err(err(format!(
+                    "{}; use find without --text",
+                    sessio::agy::SUMMARY_ONLY
+                )));
+            }
             if search::rg_path().is_none() {
                 return Err(err(format!(
                     "find --text needs ripgrep (rg) on PATH · {}",
@@ -780,14 +787,17 @@ fn mark(w: &World, it: &Item) -> char {
 fn show(o: &Opts) -> Result<(), Fail> {
     let (w, i) = session(one_ref(o, "show")?)?;
     let it = &w.items[i];
-    let d = model::read_detail(it.source, &it.file);
+    let d = it
+        .detail
+        .clone()
+        .unwrap_or_else(|| model::read_detail(it.source, &it.file));
     // The full read also sees titles between the list's head and tail windows.
     let title = d.custom.as_deref().or(d.ai.as_deref()).unwrap_or(&it.name);
 
     if o.json {
         let full = ShowJson {
             session: session_json(&w, it, title),
-            prompts: d.count,
+            prompts: (it.source != Source::Agy).then_some(d.count),
             last_prompt: d.last.as_deref(),
             recap: d.recap.as_deref(),
             summary: d.summary.as_deref(),
@@ -818,14 +828,19 @@ fn show(o: &Opts) -> Result<(), Fail> {
         field("branch", b);
     }
     let n = d.count;
-    field(
-        "updated",
-        &format!(
-            "{} ago · {n} prompt{}",
-            ui::ago(it.mtime),
-            if n == 1 { "" } else { "s" }
-        ),
-    );
+    if it.source == Source::Agy {
+        field("updated", &format!("{} ago", ui::ago(it.mtime)));
+        field("coverage", sessio::agy::SUMMARY_ONLY);
+    } else {
+        field(
+            "updated",
+            &format!(
+                "{} ago · {n} prompt{}",
+                ui::ago(it.mtime),
+                if n == 1 { "" } else { "s" }
+            ),
+        );
+    }
     if let Some(job) = &it.background {
         let mut status = job.label();
         if let Some(why) = &job.waiting_for {
@@ -1154,7 +1169,7 @@ fn digest(o: &Opts) -> Result<(), Fail> {
         .filter_map(|(i, it)| {
             let a = match it.source {
                 Source::Claude => parse::activity(&it.file, since),
-                Source::Copilot | Source::Codex => return None,
+                Source::Copilot | Source::Codex | Source::Agy => return None,
             };
             (!a.prompts.is_empty() || !a.files.is_empty()).then_some((i, a))
         })
@@ -1340,12 +1355,8 @@ fn resume_cmd(o: &Opts) -> Result<(), Fail> {
     let row = catalog.resolve(arg)?;
     // A preflight needs just this transcript, not the dashboard load (which refreshes git
     // and may migrate or release an archive entry). Use the same target for the real resume.
-    let head = match row.source {
-        Source::Claude => parse::head(&row.file),
-        Source::Copilot => sessio::copilot::head(&row.file),
-        Source::Codex => sessio::codex::head(&row.file),
-    };
-    if head.first.is_none() && row.source != Source::Codex {
+    let head = row.head();
+    if head.first.is_none() && !matches!(row.source, Source::Codex | Source::Agy) {
         return Err(err(format!(
             "session {} has no prompts in it",
             row.source.qualified(&row.id)
@@ -1820,6 +1831,8 @@ struct SessionJson<'a> {
     archived: bool,
     pinned: bool,
     first_prompt: Option<&'a str>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    summary_only: bool,
     new_reply: bool,
     transcript: String,
 }
@@ -1828,7 +1841,7 @@ struct SessionJson<'a> {
 struct ShowJson<'a> {
     #[serde(flatten)]
     session: SessionJson<'a>,
-    prompts: usize,
+    prompts: Option<usize>,
     last_prompt: Option<&'a str>,
     recap: Option<&'a str>,
     summary: Option<&'a str>,
@@ -1868,7 +1881,14 @@ fn session_json<'a>(w: &'a World, it: &'a Item, title: &'a str) -> SessionJson<'
         pinned: it.pinned,
         new_reply: it.replies.new_reply(),
         first_prompt: it.first.as_deref(),
-        transcript: it.file.display().to_string(),
+        summary_only: it.source == Source::Agy,
+        transcript: if it.source == Source::Agy {
+            it.file.parent().expect("agy catalog row locator")
+        } else {
+            &it.file
+        }
+        .display()
+        .to_string(),
     }
 }
 

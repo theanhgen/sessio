@@ -525,6 +525,21 @@ fn scenes() -> Vec<(&'static str, Scene)> {
             select_tab(&mut app, HELPERS_TAB);
             app
         }),
+        ("agy", |_, _| {
+            let mut app = app_of(&[S {
+                source: Source::Agy,
+                recap: None,
+                ..S::new("catalog", "Compare sample catalogs", 12)
+            }]);
+            let it = &mut app.items[0];
+            it.first = None;
+            it.branch = None;
+            it.detail = Some(Detail {
+                summary: Some("Two entries still need a sample.".into()),
+                ..Default::default()
+            });
+            app
+        }),
         ("unicode", |_, _| {
             let mut s = sessions();
             s.truncate(2);

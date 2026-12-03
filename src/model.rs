@@ -102,6 +102,9 @@ pub fn annotate_replies(items: &mut [Item]) {
     let previous = std::mem::take(&mut *cache.lock().unwrap());
     let mut next = HashMap::new();
     for it in items {
+        if it.source == Source::Agy {
+            continue; // a summary is not evidence of an appended reply
+        }
         let Some(&offset) = seen
             .get(&it.reference())
             .and_then(|s| s.get(&it.file))
@@ -158,7 +161,7 @@ impl Item {
     pub fn live<'a>(&self, processes: &'a crate::live::LiveMap) -> Option<&'a crate::live::Live> {
         match self.source {
             Source::Claude => processes.get(&self.id),
-            Source::Copilot | Source::Codex => None,
+            Source::Copilot | Source::Codex | Source::Agy => None,
         }
     }
 
@@ -188,7 +191,10 @@ impl Item {
         self.open_reason.map(OpenReason::label)
     }
     pub fn prompt_count(&self) -> Option<usize> {
-        self.detail.as_ref().map(|d| d.count)
+        self.detail
+            .as_ref()
+            .filter(|_| self.source != Source::Agy)
+            .map(|d| d.count)
     }
     pub fn display_name(&self) -> &str {
         self.alias.as_deref().unwrap_or(&self.name)
@@ -206,6 +212,12 @@ impl Item {
             self.hay.push(' ');
             self.hay.push_str(&alias.to_lowercase());
         }
+        if self.source == Source::Agy {
+            if let Some(summary) = self.detail.as_ref().and_then(|d| d.summary.as_deref()) {
+                self.hay.push(' ');
+                self.hay.push_str(&summary.to_lowercase());
+            }
+        }
     }
 }
 
@@ -215,6 +227,7 @@ pub fn read_detail(source: Source, file: &Path) -> Detail {
         Source::Claude => parse::detail(file),
         Source::Copilot => crate::copilot::detail(file),
         Source::Codex => crate::codex::detail(file),
+        Source::Agy => Detail::default(), // detail is already attached by the catalog scan
     }
 }
 
@@ -285,7 +298,7 @@ fn load_with(
     let mut items: Vec<Item> = selected
         .into_iter()
         .zip(parsed)
-        .filter(|(r, (h, _))| h.first.is_some() || r.source == Source::Codex)
+        .filter(|(r, (h, _))| h.first.is_some() || matches!(r.source, Source::Codex | Source::Agy))
         .map(|(row, (head, tail))| {
             let tail_named = tail.custom.is_some();
             let custom = if row.source == Source::Codex {
@@ -295,6 +308,9 @@ fn load_with(
             };
             let title = custom.clone().or_else(|| head.ai.clone());
             let name = match (&title, &head.first) {
+                (t, _) if row.source == Source::Agy => t
+                    .clone()
+                    .unwrap_or_else(|| "Untitled agy conversation".into()),
                 (Some(t), None) if tail.rollout.as_deref().is_none_or(|d| d.reply.is_none()) => {
                     format!("{t} {}", crate::codex::UNREADABLE)
                 }
@@ -324,10 +340,12 @@ fn load_with(
                 size: row.size,
                 dir: match row.source {
                     Source::Claude => row.dir,
-                    Source::Copilot | Source::Codex => head.cwd.as_deref().map_or_else(
-                        || row.source.as_str().into(),
-                        |cwd| crate::copilot::dir_for(Some(cwd)),
-                    ),
+                    Source::Copilot | Source::Codex | Source::Agy => {
+                        head.cwd.as_deref().map_or_else(
+                            || row.source.as_str().into(),
+                            |cwd| crate::copilot::dir_for(Some(cwd)),
+                        )
+                    }
                 },
                 source: row.source,
                 helper_via: head.helper_via,
@@ -347,7 +365,10 @@ fn load_with(
                 name,
                 project: String::new(), // assigned below, once dir labels are known
                 hay: String::new(),
-                detail: None,
+                detail: row.summary.map(|s| Detail {
+                    summary: s.preview,
+                    ..Default::default()
+                }),
             }
         })
         .collect();
@@ -492,7 +513,7 @@ type Parsed = HashMap<PathBuf, (Stamp, parse::Head, parse::Tail)>;
 
 fn stamp(row: &Row) -> Stamp {
     let workspace = match row.source {
-        Source::Claude | Source::Codex => None,
+        Source::Claude | Source::Codex | Source::Agy => None,
         Source::Copilot => crate::copilot::workspace_mtime(&row.file),
     };
     (row.mtime, row.size, workspace)
@@ -531,6 +552,7 @@ fn parse_with(rows: &[Row], cache: &Mutex<Parsed>) -> Vec<(parse::Head, parse::T
                     let f = &rows[i].file;
                     let s = stamp(&rows[i]);
                     local.push(match (known.get(f), rows[i].source) {
+                        (_, Source::Agy) => (i, s, rows[i].head(), Default::default()),
                         (Some((was, h, t)), _) if *was == s => (i, s, h.clone(), t.clone()),
                         (_, Source::Claude) => (i, s, parse::head(f), parse::tail(f)),
                         (_, Source::Copilot) => {
@@ -601,7 +623,9 @@ mod tests {
             Source::Copilot => format!(
                 r#"{{"type":"user.message","data":{{"content":"{prompt}"}},"timestamp":"2026-01-01T00:00:00Z"}}"#
             ),
-            Source::Codex => unreachable!("this helper makes Claude and Copilot fixtures"),
+            Source::Codex | Source::Agy => {
+                unreachable!("this helper makes Claude and Copilot fixtures")
+            }
         };
         std::fs::write(&file, format!("{line}\n")).unwrap();
         row_for(file, source)
@@ -617,6 +641,7 @@ mod tests {
             file,
             dir: "d".into(),
             source,
+            summary: None,
         }
     }
 

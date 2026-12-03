@@ -158,6 +158,136 @@ fn cp_event(ty: &str, data: Value, ts: &str) -> Value {
 
 const D: &str = "dddd4444-0000-4000-8000-000000000004";
 
+#[test]
+fn agy_lists_and_resumes_summary_rows_without_opening_a_body() {
+    let f = Fixture::new("agy");
+    let root = f.home().join(".gemini/antigravity-cli");
+    fs::create_dir_all(root.join("conversations")).unwrap();
+    let path = root.join("conversation_summaries.db");
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute_batch(
+        "PRAGMA journal_mode=WAL;
+        CREATE TABLE conversation_summaries(conversation_id TEXT PRIMARY KEY, title TEXT,
+        preview TEXT, workspace_uris TEXT, last_modified_time datetime, step_count INTEGER);",
+    )
+    .unwrap();
+    let cwd = f.work("two samples");
+    fs::create_dir_all(&cwd).unwrap();
+    let uri = format!("file://{}", cwd.display()).replace(' ', "%20");
+    db.execute(
+        "INSERT INTO conversation_summaries VALUES (?1, 'Sample catalog', ?2, ?3,
+        '2020-12-03 14:02:01.123456+01:00', 42)",
+        rusqlite::params![A, "Compare the \u{7}swatches.", json!([uri]).to_string()],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO conversation_summaries VALUES (?1, NULL, NULL, ?2,
+        '2020-12-03 14:02:01+01:00', NULL)",
+        (D, r#"["file://example.test/work"]"#),
+    )
+    .unwrap();
+    db.execute_batch(
+        "INSERT INTO conversation_summaries VALUES ('../not-a-session', NULL, NULL, NULL,
+        '2020-12-03 14:00:00+01:00', 1);",
+    )
+    .unwrap();
+    fs::write(
+        root.join("conversations").join(format!("{D}.db")),
+        b"not readable as a transcript",
+    )
+    .unwrap();
+    let catalog_files = || {
+        let mut files: Vec<_> = fs::read_dir(&root)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.path().is_file())
+            .map(|e| (e.file_name(), fs::read(e.path()).unwrap()))
+            .collect();
+        files.sort();
+        files
+    };
+    let live_files = catalog_files();
+    assert!(root.join("conversation_summaries.db-wal").exists());
+    assert_eq!(f.ids(&["ls", "--source", "agy", "--json"]), [A, D]);
+    let shown = f.json(&["show", "agy:aaaa", "--json"]);
+    assert_eq!(shown["ref"], format!("agy:{A}"));
+    assert_eq!(shown["title"], "Sample catalog");
+    assert_eq!(shown["summary"], "Compare the swatches.");
+    assert_eq!(shown["summary_only"], true);
+    assert_eq!(shown["transcript"], path.to_str().unwrap());
+    assert_eq!(shown["cwd"], cwd.to_str().unwrap());
+    assert_eq!(shown["project"], "two samples");
+    assert_eq!(shown["modified"], "2020-12-03T13:02:01Z");
+    for k in [
+        "prompts",
+        "first_prompt",
+        "last_prompt",
+        "last_reply",
+        "tokens",
+        "recap",
+        "running",
+    ] {
+        assert_eq!(shown.get(k), Some(&Value::Null), "{k}");
+    }
+    assert_eq!(f.ids(&["find", "swatches", "--json"]), [A]);
+    assert!(f.json(&["show", "agy:dddd", "--json"])["cwd"].is_null());
+    assert!(stderr(&f.run(&["show", A])).contains("use a qualified ref"));
+    let check = f.json(&["resume", "--check", "agy:aaaa", "--json"]);
+    assert_eq!(check["verdict"], "resume");
+    assert_eq!(
+        check["command"],
+        format!("cd -- '{}' && agy --conversation '{A}'", cwd.display())
+    );
+    assert_eq!(
+        sessio::resume::resume_argv(sessio::discover::Source::Agy, D),
+        ["agy", "--conversation", D]
+    );
+    assert!(stderr(&f.run(&["tail", "agy:dddd", "--json"])).contains("summaries only"));
+    assert!(
+        stderr(&f.run(&["find", "--source", "agy", "--text", "swatches"]))
+            .contains("without --text")
+    );
+    assert!(stderr(&f.run(&["reply", "agy:aaaa", "sample"])).contains("Claude-only"));
+    assert!(stderr(&f.run(&["kill", "agy:aaaa"])).contains("Claude-only"));
+    fs::create_dir_all(f.root.join("claude/.sessio/hosts/sample/projects")).unwrap();
+    assert!(f
+        .ids(&["ls", "--host", "sample", "--source", "agy", "--json"])
+        .is_empty());
+    f.ok(&["pin", "agy:aaaa"]);
+    assert_eq!(f.ids(&["ls", "--pinned", "--json"]), [A]);
+    f.ok(&["archive", "agy:aaaa"]);
+    assert_eq!(f.ids(&["ls", "--source", "agy", "--json"]), [D]);
+    assert_eq!(
+        catalog_files(),
+        live_files,
+        "reading the live WAL must not touch any vendor file"
+    );
+
+    drop(db); // A checkpointed WAL-mode db, now without either sidecar.
+    let closed_files = catalog_files();
+    assert_eq!(closed_files.len(), 1);
+    assert_eq!(
+        f.ids(&["ls", "--source", "agy", "--archived", "--json"]),
+        [A]
+    );
+    assert_eq!(
+        catalog_files(),
+        closed_files,
+        "no WAL or SHM created by a reader"
+    );
+}
+
+#[test]
+fn absent_or_unreadable_agy_catalog_does_not_hide_other_sources() {
+    let f = Fixture::new("agy-missing");
+    let root = f.home().join(".gemini/antigravity-cli");
+    assert!(f.ids(&["ls", "--source", "agy", "--json"]).is_empty());
+    assert!(!root.exists());
+    fs::create_dir_all(&root).unwrap();
+    fs::write(root.join("conversation_summaries.db"), b"not a database").unwrap();
+    assert_eq!(f.ids(&["ls", "--json"]), [A, B, C]);
+}
+
 fn job(f: &Fixture, name: &str, record: Value) {
     let dir = f.root.join("claude/jobs").join(name);
     fs::create_dir_all(&dir).unwrap();

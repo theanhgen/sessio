@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>sessio — find and continue your coding-agent sessions</title>
-<meta name="description" content="Find the Claude Code, Copilot CLI or Codex CLI session you left, see where it stopped, and pick it back up in the right folder. A terminal dashboard plus a CLI with --json for scripts and agents, and it saves and restores your Ghostty windows.">
+<meta name="description" content="Find the Claude Code, Copilot CLI, Codex CLI or Antigravity CLI session you left and pick it back up in the right folder. A terminal dashboard plus a CLI with --json for scripts and agents, and it saves and restores your Ghostty windows.">
 <meta property="og:title" content="sessio">
 <meta property="og:description" content="Find the coding-agent session you left, see where it stopped, and pick it back up.">
 <meta property="og:type" content="website">
@@ -303,7 +303,7 @@
 
   <main id="top">
   <header>
-    <p class="eyebrow">For Claude Code, Copilot CLI and Codex CLI</p>
+    <p class="eyebrow">For Claude Code, Copilot CLI, Codex CLI and Antigravity CLI</p>
     <h1>Find the coding-agent session you left, and <span class="u"><span class="nw"><span class="dot" aria-hidden="true"></span>pick</span> it back up</span>.</h1>
     <p class="tagline">A terminal dashboard of every session on your machine: what each one was, where it stopped, whether it is waiting on you — and one key to resume it in the folder it ran in.</p>
 
@@ -413,7 +413,7 @@ The demo needs JavaScript. Everything else on this page does not.</noscript></pr
         <h3><span class="i" aria-hidden="true">2</span>See where it stopped</h3>
         <p>The preview answers the question you actually have: what was this, and what happened last?</p>
         <ul>
-          <li><b>Its state in words</b>: an attached process shows its pid and tty. A fresh Claude background job shows its state and, when blocked, its question or <code>reason not reported</code>. With neither, local Claude says <code>not running</code>. Copilot, Codex and pulled copies say <code>status unknown</code>.</li>
+          <li><b>Its state in words</b>: an attached process shows its pid and tty. A fresh Claude background job shows its state and, when blocked, its question or <code>reason not reported</code>. With neither, local Claude says <code>not running</code>. Copilot, Codex, agy and pulled copies say <code>status unknown</code>.</li>
           <li>Job reports need a matching transcript, must be at most seven days old and cannot predate the transcript's last write. <code>SESSIO_AGENTS=0</code> disables them.</li>
           <li><b>Claude's recap</b>, the first and last prompt, then the latest reply as markdown — all of it, with <kbd>PgUp</kbd> <kbd>PgDn</kbd>.</li>
           <li><b>Token totals</b> per session: input, output, cache write and read. No prices.</li>
@@ -458,10 +458,10 @@ The demo needs JavaScript. Everything else on this page does not.</noscript></pr
 <span class="p">$ </span>sessions layout restore        <span class="c"># after a reboot</span></pre>
       <div>
         <ul class="plain">
-          <li><b>Session refs</b> look like <code>claude:&lt;id&gt;</code>, <code>copilot:&lt;id&gt;</code> or <code>codex:&lt;id&gt;</code>. A unique prefix still works. Copy the abbreviation from <code>ls</code> or the full <code>ref</code> from JSON; for a pulled copy, pass its <code>--host</code> too.</li>
+          <li><b>Session refs</b> look like <code>claude:&lt;id&gt;</code>, <code>copilot:&lt;id&gt;</code>, <code>codex:&lt;id&gt;</code> or <code>agy:&lt;id&gt;</code>. A unique prefix still works. Copy the abbreviation from <code>ls</code> or the full <code>ref</code> from JSON; for a pulled copy, pass its <code>--host</code> too.</li>
           <li><b>Private aliases.</b> <code>name</code> labels a local session without editing its transcript. Search by either name; JSON keeps the native <code>title</code> and adds <code>alias</code>. Use <code>sessions name &lt;ref&gt; --clear</code> to remove the label.</li>
           <li><b>Bookmarks.</b> Use <code>↑↓</code> to reach <b>★ pinned</b>, or run <code>ls --pinned</code>. Both include pinned helpers and sessions older than the newest 300. Archiving hides a bookmark; <code>sessions unpin &lt;ref&gt;</code> removes it. A pin never starts an agent or edits its transcript.</li>
-          <li><b>Filters</b> for <code>ls</code> and <code>find</code>: <code>--project</code>, <code>--here</code>, <code>--open</code>, <code>--running</code>, <code>--waiting</code>, <code>--archived</code>, <code>--limit</code>. Use <code>--source claude</code>, <code>copilot</code> or <code>codex</code> to select one agent, including for <code>find --text</code>.</li>
+          <li><b>Filters</b> for <code>ls</code> and <code>find</code>: <code>--project</code>, <code>--here</code>, <code>--open</code>, <code>--running</code>, <code>--waiting</code>, <code>--archived</code>, <code>--limit</code>. Choose <code>--source claude</code>, <code>copilot</code>, <code>codex</code> or <code>agy</code>. For agy, search the saved preview with <code>find</code> rather than <code>find --text</code>.</li>
           <li>Add <code>--helpers</code> to include companion and exec runs alongside ordinary sessions. <code>--source codex</code>, an exact id/ref, or <code>find --text</code> also includes matching helpers. Their JSON rows add <code>"helper": true</code>.</li>
           <li><code>ls --repo</code> includes the main checkout and linked worktrees, not separate clones with the same name. JSON adds <code>git_common_dir</code> and <code>worktree_root</code> without changing the recorded folder. Local only; use instead of <code>--here</code> or <code>-p</code>.</li>
           <li><b><code>tail</code></b> shows who spoke and when, oldest first. Consecutive tool calls share one entry. It reads back as needed, up to 16 MiB, for a saved or running session or a pulled copy with <code>--host</code>. It never attaches to a terminal.</li>
@@ -491,7 +491,7 @@ The demo needs JavaScript. Everything else on this page does not.</noscript></pr
       <tr><td class="k">type</td><td>Filter the selected tab by alias, title, project, first prompt, branch, cwd, source or exact ref — literal first, fuzzy if none, among the newest 300 plus pins</td></tr>
       <tr><td class="k"><kbd>^w</kbd> <kbd>⌥⌫</kbd></td><td>Delete the last word of the query</td></tr>
       <tr><td class="k"><kbd>^u</kbd> <kbd>⌘⌫</kbd></td><td>Clear the whole query</td></tr>
-      <tr><td class="k"><kbd>^f</kbd></td><td>Search the text of every transcript on disk for the query (needs ripgrep); <kbd>esc</kbd> goes back to filtering</td></tr>
+      <tr><td class="k"><kbd>^f</kbd></td><td>Search transcript text on disk (needs ripgrep); agy summaries are in the ordinary filter. <kbd>esc</kbd> goes back to filtering</td></tr>
       <tr><td class="k"><kbd>^a</kbd></td><td>Archive / unarchive the selected session (a sessio-local hide; the transcript is untouched)</td></tr>
       <tr><td class="k"><kbd>^r</kbd></td><td>Reply with one turn without opening it (Claude only; the first press warns that it spends tokens; refused while running). For scripts: <code>sessions reply --json</code>.</td></tr>
       <tr><td class="k"><kbd>⇥</kbd> <kbd>^e</kbd></td><td>Give the latest reply more room (hides the first and last prompts), or back</td></tr>
@@ -535,7 +535,7 @@ The demo needs JavaScript. Everything else on this page does not.</noscript></pr
     <div class="two">
       <div>
         <ul class="plain">
-          <li><b>Claude Code, GitHub Copilot CLI or Codex CLI</b>, with its command on your PATH to resume.</li>
+          <li><b>Claude Code, GitHub Copilot CLI, Codex CLI or Antigravity CLI</b>, with its command on your PATH to resume.</li>
           <li><b>macOS or Linux.</b></li>
           <li><b>Node.js ≥ 16</b>, only to install from npm. sessio is a native binary; Homebrew and <code>cargo install</code> need no Node at all.</li>
         </ul>
@@ -550,6 +550,7 @@ The demo needs JavaScript. Everything else on this page does not.</noscript></pr
           <li><b>gh</b>, signed in, for <kbd>^g</kbd> GitHub issues.</li>
           <li><b>GitHub Copilot CLI</b>: if <code>~/.copilot</code> exists, its sessions are listed too.</li>
           <li><b>Codex CLI</b>: dated rollouts under <code>$CODEX_HOME/sessions</code> (default <code>~/.codex/sessions</code>), read-only.</li>
+          <li><b>Antigravity CLI (agy)</b>: list titles, folders and saved previews from <code>~/.gemini/antigravity-cli/conversation_summaries.db</code>, read-only. <code>show</code> displays the summary; resume uses <code>agy --conversation &lt;id&gt;</code>. Conversation bodies are not decoded.</li>
         </ul>
       </div>
     </div>

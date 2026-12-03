@@ -82,7 +82,7 @@ words of its alias or native title, quoted, at most `TARGET_MAX = 32` columns (`
   that arrives later (a reply, a `^k`, a session un-archiving itself) names the one it is about,
   not the one highlighted (`a_reply_names_its_session_when_it_lands_after_you_moved`). Messages
   about a folder (`^g`, `^n`) name the folder or repo instead.
-- **A target is not a bare id.** Commands accept `claude:<id>`, `copilot:<id>` and `codex:<id>` within one
+- **A target is not a bare id.** Commands accept `claude:<id>`, `copilot:<id>`, `codex:<id>` and `agy:<id>` within one
   host scope. A unique prefix still works; an ambiguous one lists qualified candidates. JSON
   returns the full `ref`, plus `host` on a pulled copy. If Claude and Copilot used the same id,
   only the Claude row can inherit a Claude pid, and a draft or failed reply stays with its
@@ -143,6 +143,7 @@ glyphs are pairwise distinct.
 | `⚙` | helpers | tab `⚙ helpers` | non-archived Claude Code companion and `codex exec` runs | dim / selection |
 | `copilot` | — | tab and preview tag | written by GitHub Copilot CLI | agent tag |
 | `codex` | — | tab and preview tag | Codex rollout; `codex helper` for companion or exec runs (preview adds `· via claude` or `· via exec`, respectively) | agent tag |
+| `agy` | — | tab and preview tag | Antigravity CLI summary, not a decoded conversation body | agent tag |
 | `stale` | stale | preview `◉ running · stale · idle Nd · pid · tty`, key bar `^k end-stale` | running but idle for more than 48 hours; `^k` can end it | dim |
 | `◌` | ended / follow paused | follow header | local Claude stopped, or the background job reports a non-running state; keep the last tail | attention |
 | `⏳` | sending | tab mark, preview `⏳ sending "…"`, pending feedback | a `^r` reply is on its way to this session | primary text |
@@ -165,7 +166,7 @@ nor write these positions.
 The preview says the highlighted session's state in words, on fixed rows: the row under the title
 (`CHROME + 2`) is always the state, and an unfinished session's `▶ unfinished · <reason>` is always
 the row after it. State the observed process, job, or transcript age. Only a process has a pid
-and tty. With no job or attached process, local Claude says `not running`. Copilot, Codex and
+and tty. With no job or attached process, local Claude says `not running`. Copilot, Codex, agy and
 pulled `--host` rows say `status unknown`: there is no live detector for them.
 
 **Background jobs:** read local `jobs/*/state.json` under the Claude config directory. Cache the
@@ -194,7 +195,7 @@ is run to observe a job; `SESSIO_AGENTS=0` disables this read.
 
 `?` shows the keys, then the status legend grouped by what each mark is evidence of: **process**
 (`◆ waiting`, `◉ running`, including job reports; `stale` for processes), **transcript** (`●` `○` for age, `✦` for a new reply since preview), **unfinished** (`▶`
-and its four reasons) and **agent** (`copilot`, `codex`). It fits 80x24; a shorter window ends on
+and its four reasons) and **agent** (`copilot`, `codex`, `agy`). It fits 80x24; a shorter window ends on
 `… a taller window shows the rest`. The `↵` line says what happens on a running session under
 Ghostty (switch to its terminal by tty) and elsewhere (say its pid · tty); it must not promise to
 focus or raise a window.
@@ -223,7 +224,7 @@ Verified against `handle_key` and `compose_key` in `src/ui.rs`.
 | `↵` | resume here; on an attached session switch under Ghostty, else say where and require a second `↵`. Background: `open it with: claude agents`, never arm a second press. CLI: `resume --check` reports the CLI guard (pid and tty), not a promise to switch |
 | `^o` | resume in a new Ghostty window, keeping sessio open (same running guard as `↵`) |
 | `^n` | new session in the highlighted session's folder (new window under Ghostty) |
-| `^t` | follow / unfollow a running Claude session's tail, read-only; `sessions tail <ref>` reads any source once |
+| `^t` | follow / unfollow a running Claude session's tail, read-only; `sessions tail <ref>` reads a transcript once (not agy) |
 | `^g` | show / hide the folder's GitHub issues; `↵` opens one, `esc` or `^g` goes back |
 | `^k` | end a running session idle > 48h; a second `^k` on the same pid confirms. Refuse any background state: `managed by claude agents` |
 | `?` | help; any key closes it |
@@ -410,7 +411,28 @@ was missing from the index. This is coverage on one installation, not a Codex fo
 for native history mode and cwd, `thread_history_1.sqlite` for paginated items, and any matching
 rollout for missing fields such as the token breakdown. Merge by thread id. Open both databases
 through SQLite with `?mode=ro` so the WAL is visible; never copy just the main file. No SQLite
-reader or dependency ships on this evidence.
+reader is needed for Codex on this evidence.
+
+## Antigravity CLI storage
+
+Read only `conversation_id`, `title`, `preview`, `workspace_uris` and `last_modified_time`
+from `~/.gemini/antigravity-cli/conversation_summaries.db`. Sort by the row's timestamp,
+not the shared file's mtime. A local `file:` workspace URI supplies the folder; do not treat
+a remote authority as a local path. Use the UUID for `agy:<id>` and `agy --conversation <id>`.
+Do not infer a process from the catalog's status or count steps as human prompts.
+
+**Why summaries only (2026-12-03).** In a read-only structural probe all 710 conversation
+files had catalog entries, but 497 more entries had no file. The per-conversation `steps`
+payloads sampled were binary blobs; the separate full-text index covered only part of the
+catalog and groups text by role. Neither is used to reconstruct turns. A saved preview is
+searchable metadata and appears as `summary`, never as `first_prompt` or `last_reply`.
+`summary_only: true` identifies these rows. There is no tail, full-text match or `✦`.
+
+SQLite is bundled only for native targets. All connections use `mode=ro`. A checkpointed
+catalog is opened immutable so even WAL-mode databases cannot create sidecars. When a WAL
+exists, read the database **and** WAL from a private temporary copy: SQLite may create its
+own sidecars there, never in the agent store. Discard a scan if either file changed during
+the read; reuse an unchanged catalog on dashboard refresh. Pulled hosts never use this source.
 
 ## Search states
 
@@ -424,9 +446,10 @@ then literal matches in the title, alias, project, first prompt, branch, recorde
 Literal hits rank by position, then recency; only without a literal hit do subsequences count.
 A dashboard refresh keeps the selected session by key if it still matches.
 
-`--source` on `ls` and `find` takes one agent (`claude`, `copilot` or `codex`) and intersects
+`--source` on `ls` and `find` takes one agent (`claude`, `copilot`, `codex` or `agy`) and intersects
 the other filters. `^f` and `find --text` still search conversations beyond the cap, not
-metadata. With `--source`, `find --text` greps only that agent's transcripts on the selected host.
+metadata. With `--source`, `find --text` greps only that agent's transcripts on the selected host;
+`--source agy --text` explains that only metadata search is available.
 `ls` and metadata `find` exclude helpers before ranking or limiting. `--helpers` is additive;
 `--source codex`, an exact ref/id, and full-text hits also admit helpers, still subject to the
 other filters. CLI `find` loads an exact identity from the catalog even outside the browse cap.
@@ -453,7 +476,7 @@ loading: the local filesystem cannot establish a pulled row's repository.
 
 | State | Query row | Session strip (empty list) | Advice under it |
 |---|---|---|---|
-| No sessions at all | `type to filter` | `no sessions yet` | where sessio reads from; start `claude`, `copilot` or `codex` |
+| No sessions at all | `type to filter` | `no sessions yet` | where sessio reads from; start `claude`, `copilot`, `codex` or `agy` |
 | Empty tab, no query | `type to filter` | `no sessions here` | `↑↓` picks another project |
 | Filter, literal | `filter · N matches` | — | — |
 | Filter, fuzzy fallback | `filter · N fuzzy matches · none exact` (dim) | — | — |

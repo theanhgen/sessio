@@ -65,6 +65,7 @@ pub fn scan(root: &Path) -> Vec<Row> {
             file,
             dir: String::new(),
             source: Source::Copilot,
+            summary: None,
         });
     }
     rows.sort_by_key(|r| std::cmp::Reverse(r.mtime));
