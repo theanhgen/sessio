@@ -11,6 +11,12 @@ pub struct Summary {
 pub const SUMMARY_ONLY: &str = "agy summaries only; conversation bodies are not read";
 pub const DATABASE: &str = "conversation_summaries.db";
 
+pub(crate) fn catalog_path() -> Option<std::path::PathBuf> {
+    let home = std::path::PathBuf::from(std::env::var_os("HOME")?);
+    home.is_absolute()
+        .then(|| home.join(".gemini/antigravity-cli").join(DATABASE))
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::scan;
 
@@ -44,7 +50,7 @@ mod native {
         })
     }
 
-    fn read(path: &Path, root: &Path, immutable: bool) -> rusqlite::Result<Vec<Row>> {
+    fn read(path: &Path, catalog: &Path, immutable: bool) -> rusqlite::Result<Vec<Row>> {
         const URI_PATH: &AsciiSet = &CONTROLS.add(b'%').add(b'?').add(b'#');
         let escaped = percent_encode(path.as_os_str().as_encoded_bytes(), URI_PATH);
         let uri = format!("file:{escaped}?mode=ro&immutable={}", u8::from(immutable));
@@ -66,11 +72,11 @@ mod native {
             let text = |i| -> rusqlite::Result<Option<String>> {
                 Ok(r.get::<_, Option<String>>(i)?
                     .map(|s| sanitize(s.trim()))
-                    .filter(|s| !s.is_empty()))
+                    .filter(|s| !s.trim().is_empty()))
             };
             Ok(Some(Row {
                 // A unique row locator for selection/pins. Its parent is the actual backing store.
-                file: root.join(DATABASE).join(&id),
+                file: catalog.join(&id),
                 key: format!("agy/{id}"),
                 id,
                 mtime: r.get(4)?,
@@ -134,15 +140,9 @@ mod native {
     }
 
     pub fn scan() -> Vec<Row> {
-        let Some(home) = std::env::var_os("HOME") else {
+        let Some(db) = super::catalog_path() else {
             return vec![];
         };
-        let home = PathBuf::from(home);
-        if !home.is_absolute() {
-            return vec![];
-        }
-        let root = home.join(".gemini/antigravity-cli");
-        let db = root.join(DATABASE);
         let wal = db.with_extension("db-wal");
         let Some(before) = snapshot(&db, &wal) else {
             return vec![];
@@ -163,10 +163,10 @@ mod native {
                 let copy = tmp.path().join(DATABASE);
                 fs::copy(&db, &copy).ok()?;
                 fs::copy(&wal, copy.with_extension("db-wal")).ok()?;
-                read(&copy, &root, false).ok()
+                read(&copy, &db, false).ok()
             })()
         } else {
-            read(&db, &root, true).ok()
+            read(&db, &db, true).ok()
         };
         match rows {
             Some(rows) if snapshot(&db, &wal).as_ref() == Some(&before) => {

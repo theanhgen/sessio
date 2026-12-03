@@ -5,7 +5,10 @@
 - Browse Antigravity CLI conversations with `ls --source agy`, search their titles and previews
   with `find`, and resume with `agy --conversation <id>`. `show` displays the saved summary,
   even without a body file. These local, read-only rows add `summary_only: true` to JSON;
-  they do not supply a transcript tail, full-text matches or live status.
+  `find --text` matches saved titles and previews, never bodies. Untitled agy runs join
+  Codex companions in `⚙ helpers`: up to 300 helpers are browsable **in addition to**
+  the newest 300 ordinary sessions. `--source agy`, `--helpers`, exact refs and text
+  hits include them. They have no transcript tail or live status.
 - `sessions resume --check <ref>` reports where to resume without opening anything: here, in an
   existing terminal, or through `claude agents`. It flags a missing folder; with `--host` it
   prints the command to run on the other Mac. Add `--json` for a machine-readable verdict.

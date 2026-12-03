@@ -30,9 +30,9 @@ Always pass `--json` and parse it. `ls` and `find` return at most 20 sessions un
 | `sessions ls --waiting --json` | running sessions blocked on the user right now |
 | `sessions ls --pinned --json` | local bookmarks, newest first, including older sessions and pinned helpers |
 | `sessions ls --running --json` | sessions with an observed Claude process or a fresh running/blocked background job |
-| `sessions ls --helpers --json` | ordinary sessions plus Claude Code companion and non-interactive `codex exec` runs |
+| `sessions ls --helpers --json` | ordinary sessions plus Codex companion/exec and untitled agy runs |
 | `sessions ls --source codex --json` | only Codex rows, helpers included; `claude`, `copilot` and `agy` are the other valid sources |
-| `sessions find "<words>" --source agy --json` | find an Antigravity conversation by its title, saved preview or folder; use `show` for the summary, not `tail` or `find --text` |
+| `sessions find "<words>" --source agy --json` | find an Antigravity conversation by title, saved preview or folder, helpers included; add `--text` to search titles and previews beyond the browse cap |
 | `sessions find "<words>" --json` | search alias, native title, project, first prompt, branch, cwd or source; a full native id or qualified ref ranks first, then an exact alias |
 | `sessions find --text "<term>" --json` | search the conversation of every transcript (prompts, replies, tool calls and output), older ones too (needs `rg`); the injected skill/tool lists don't match |
 | `sessions show <ref> --json` | one session in full: recap, summary, first and last prompt, last reply |
@@ -42,9 +42,9 @@ Always pass `--json` and parse it. `ls` and `find` return at most 20 sessions un
 | `--host <host>` on `ls`, `find`, `show`, `tail`, `digest` | read that machine's pulled copy instead of this one |
 
 Filters combine: `sessions ls --here --open --json`. `--archived` lists only archived sessions.
-Metadata filters use the newest 300 sessions across all sources, except that `ls --pinned` loads
+Metadata filters use the newest 300 ordinary sessions and a separate 300 helpers, except that `ls --pinned` loads
 older bookmarks and CLI `find` looks up a full id/ref beyond the cap. `ls` and metadata `find` omit helpers by default. `--helpers`,
-`--source codex`, an exact id/ref, or `find --text` includes matching helpers; archive and other
+`--source codex`, `--source agy`, an exact id/ref, or `find --text` includes matching helpers; archive and other
 filters still apply. To search older conversation text from just one agent, use e.g.
 `sessions find --text "parser" --source copilot --json`.
 
@@ -84,7 +84,8 @@ pulled paths aren't evidence of local repository membership.
   and unknown origins have neither field. `via` identifies the launcher, not a parent session;
   use the row's own ref for show, tail or resume. For non-Claude sources `running: null`
   means *not detected*. Reply, follow and kill are Claude-only.
-- An agy row has `summary_only: true`. `transcript` points to the shared catalog, not a
+- An agy row has `summary_only: true`. A blank native title puts it in helpers (`helper: true`);
+  the catalog doesn't identify its launcher, so do not infer `--print`. `transcript` points to the shared catalog, not a
   readable message log. `show` puts the saved preview in `summary`; `prompts`, the prompt/reply
   fields and `tokens` are `null`. Don't infer an empty conversation or a stopped agent.
 - `title`: for Claude, `ls` and `find` prefer the last `/rename` in the final 64 KiB over an

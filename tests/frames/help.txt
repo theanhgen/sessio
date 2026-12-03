@@ -2,7 +2,7 @@
 sessio — keys and marks · any key closes
 ↑ ↓    project/⚙ helpers · ← → session · sessions name <ref…
 type   newest 300 + pins: alias/title/project/prompt/branch…
-^f     search transcripts, ⚙ helpers too · ^w ⌥⌫ drop word…
+^f     search transcripts + agy summaries · ^w ⌥⌫ drop word…
 ^a     archive / unarchive; keeps ★ pinned · CLI: pin/unpin…
 ^r     reply once to Claude; failed draft kept · CLI: sessi…
 ^t     follow running Claude; any move stops · sessions tai…
@@ -21,7 +21,7 @@ process    ◆ waiting  question or permission prompt; backgr…
 sessio — keys and marks · any key closes
 ↑ ↓    project/⚙ helpers · ← → session · sessions name <ref> "label" or --clear
 type   newest 300 + pins: alias/title/project/prompt/branch/cwd/source/exact ref
-^f     search transcripts, ⚙ helpers too · ^w ⌥⌫ drop word · ^u ⌘⌫ clear query
+^f     search transcripts + agy summaries · ^w ⌥⌫ drop word · ^u ⌘⌫ clear query
 ^a     archive / unarchive; keeps ★ pinned · CLI: pin/unpin <ref>, ls --pinned
 ^r     reply once to Claude; failed draft kept · CLI: sessions reply --json
 ^t     follow running Claude; any move stops · sessions tail <ref> reads once
@@ -41,12 +41,12 @@ transcript ● ○        written in last 5 min / 24 h · ✦ new reply since pr
 unfinished ▶          your prompt got no reply · its recap says your move ·
                       Claude asked or proposed next (for 3 days) · uncommitted
                       changes in its folder (git WIP, newest session there)
-agent      copilot/codex/agy agy:<id> summary only · no live, ^r, ^t or ^k
+agent      copilot/codex/agy agy: summary only, untitled → ⚙ · no live/^r/^t/^k
 === 104x26 ===
 sessio — keys and marks · any key closes
 ↑ ↓    project/⚙ helpers · ← → session · sessions name <ref> "label" or --clear
 type   newest 300 + pins: alias/title/project/prompt/branch/cwd/source/exact ref
-^f     search transcripts, ⚙ helpers too · ^w ⌥⌫ drop word · ^u ⌘⌫ clear query
+^f     search transcripts + agy summaries · ^w ⌥⌫ drop word · ^u ⌘⌫ clear query
 ^a     archive / unarchive; keeps ★ pinned · CLI: pin/unpin <ref>, ls --pinned
 ^r     reply once to Claude; failed draft kept · CLI: sessions reply --json
 ^t     follow running Claude; any move stops · sessions tail <ref> reads once
@@ -66,12 +66,12 @@ transcript ● ○        written in last 5 min / 24 h · ✦ new reply since pr
 unfinished ▶          your prompt got no reply · its recap says your move ·
                       Claude asked or proposed next (for 3 days) · uncommitted
                       changes in its folder (git WIP, newest session there)
-agent      copilot/codex/agy agy:<id> summary only · no live, ^r, ^t or ^k
+agent      copilot/codex/agy agy: summary only, untitled → ⚙ · no live/^r/^t/^k
 === 160x40 ===
 sessio — keys and marks · any key closes
 ↑ ↓    project/⚙ helpers · ← → session · sessions name <ref> "label" or --clear
 type   newest 300 + pins: alias/title/project/prompt/branch/cwd/source/exact ref
-^f     search transcripts, ⚙ helpers too · ^w ⌥⌫ drop word · ^u ⌘⌫ clear query
+^f     search transcripts + agy summaries · ^w ⌥⌫ drop word · ^u ⌘⌫ clear query
 ^a     archive / unarchive; keeps ★ pinned · CLI: pin/unpin <ref>, ls --pinned
 ^r     reply once to Claude; failed draft kept · CLI: sessions reply --json
 ^t     follow running Claude; any move stops · sessions tail <ref> reads once
@@ -91,12 +91,12 @@ transcript ● ○        written in last 5 min / 24 h · ✦ new reply since pr
 unfinished ▶          your prompt got no reply · its recap says your move ·
                       Claude asked or proposed next (for 3 days) · uncommitted
                       changes in its folder (git WIP, newest session there)
-agent      copilot/codex/agy agy:<id> summary only · no live, ^r, ^t or ^k
+agent      copilot/codex/agy agy: summary only, untitled → ⚙ · no live/^r/^t/^k
 === 50x12 ===
 sessio — keys and marks · any key closes
 ↑ ↓    project/⚙ helpers · ← → session · sessions…
 type   newest 300 + pins: alias/title/project/pro…
-^f     search transcripts, ⚙ helpers too · ^w ⌥⌫…
+^f     search transcripts + agy summaries · ^w ⌥⌫…
 ^a     archive / unarchive; keeps ★ pinned · CLI:…
 ^r     reply once to Claude; failed draft kept ·…
 ^t     follow running Claude; any move stops · se…
@@ -109,7 +109,7 @@ type   newest 300 + pins: alias/title/project/pro…
 sessio — keys and marks · any key closes
 ↑ ↓    project/⚙ helpers · ← → session · session…
 type   newest 300 + pins: alias/title/project/pr…
-^f     search transcripts, ⚙ helpers too · ^w ⌥⌫…
+^f     search transcripts + agy summaries · ^w ⌥…
 ^a     archive / unarchive; keeps ★ pinned · CLI…
 ^r     reply once to Claude; failed draft kept ·…
 ^t     follow running Claude; any move stops · s…
@@ -122,7 +122,7 @@ type   newest 300 + pins: alias/title/project/pr…
 sessio — keys and marks · any key closes
 ↑ ↓    project/⚙ helpers · ← → session · sessions name <ref> "label" or --clear
 type   newest 300 + pins: alias/title/project/prompt/branch/cwd/source/exact ref
-^f     search transcripts, ⚙ helpers too · ^w ⌥⌫ drop word · ^u ⌘⌫ clear query
+^f     search transcripts + agy summaries · ^w ⌥⌫ drop word · ^u ⌘⌫ clear query
 ^a     archive / unarchive; keeps ★ pinned · CLI: pin/unpin <ref>, ls --pinned
 ^r     reply once to Claude; failed draft kept · CLI: sessions reply --json
 ^t     follow running Claude; any move stops · sessions tail <ref> reads once

@@ -1292,7 +1292,7 @@ fn handle_key(
         Step::TextSearch { gen, query } => {
             let tx = app.tx.clone();
             std::thread::spawn(move || {
-                let files = search::content_search(&query, &search::roots());
+                let files = search::session_text(&query, None);
                 let _ = tx.send(Msg::Search { gen, query, files });
             });
         }
@@ -2447,7 +2447,7 @@ fn empty_state(app: &App, state: &QueryState) -> (String, Vec<String>) {
         QueryState::Browse => ("no sessions here".into(), vec!["↑↓ picks another project".into()]),
         QueryState::Filter { .. } => {
             let text = if rg_found() {
-                "^f searches transcript text instead (except agy summaries)".to_string()
+                "^f searches transcripts and saved agy summaries instead".to_string()
             } else {
                 format!("^f would search the full text, but needs ripgrep: {}", search::INSTALL_HINT)
             };
@@ -2613,6 +2613,7 @@ fn source_tag(it: &Item) -> Option<&'static str> {
     match it.source {
         Source::Claude => None,
         Source::Codex if it.is_helper() => Some("codex helper"),
+        Source::Agy if it.is_helper() => Some("agy helper"),
         source => Some(source.as_str()),
     }
 }
@@ -3588,7 +3589,7 @@ fn help_lines(cols: usize, rows: usize) -> Vec<Line<'static>> {
     v.push(Line::from(vec![
         Span::styled(format!("{:<7}", "^f"), key),
         if cfg!(target_arch = "wasm32") || rg_found() {
-            Span::raw("search transcripts, ⚙ helpers too")
+            Span::raw("search transcripts + agy summaries")
         } else {
             Span::raw(format!("needs ripgrep: {}", search::INSTALL_HINT))
         },
@@ -3692,7 +3693,7 @@ fn help_lines(cols: usize, rows: usize) -> Vec<Line<'static>> {
         group(
             "agent",
             Span::styled("copilot/codex/agy ", theme::agent_tag()),
-            "agy:<id> summary only · no live, ^r, ^t or ^k",
+            "agy: summary only, untitled → ⚙ · no live/^r/^t/^k",
         ),
     ]);
     if v.len() > rows && rows > 0 {
@@ -7042,7 +7043,6 @@ pub mod demo {
         let keys = app
             .items
             .iter()
-            .filter(|it| it.source != Source::Agy)
             .filter(|it| {
                 let d = it.detail.as_ref();
                 [
@@ -7051,6 +7051,8 @@ pub mod demo {
                     d.and_then(|d| d.last.as_deref()),
                     d.and_then(|d| d.recap.as_deref()),
                     d.and_then(|d| d.reply.as_deref()),
+                    d.filter(|_| it.source == Source::Agy)
+                        .and_then(|d| d.summary.as_deref()),
                 ]
                 .into_iter()
                 .flatten()

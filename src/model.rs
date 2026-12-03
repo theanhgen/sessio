@@ -151,7 +151,7 @@ impl Item {
     }
 
     pub fn is_helper(&self) -> bool {
-        self.helper_via.is_some()
+        self.helper_via.is_some() || (self.source == Source::Agy && self.title.is_none())
     }
 
     pub fn matches_identity(&self, query: &str) -> bool {

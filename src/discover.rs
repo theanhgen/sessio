@@ -209,12 +209,20 @@ pub fn key_for_file(file: &Path) -> Option<String> {
             .ok()
             .map(|p| p.to_string_lossy().into_owned());
     }
-    key_for_file_in(file, &claude, &crate::copilot::root()).or_else(|| {
-        crate::codex::key_for(
-            file.strip_prefix(crate::codex::home().join("sessions"))
-                .ok()?,
-        )
-    })
+    key_for_file_in(file, &claude, &crate::copilot::root())
+        .or_else(|| {
+            crate::codex::key_for(
+                file.strip_prefix(crate::codex::home().join("sessions"))
+                    .ok()?,
+            )
+        })
+        .or_else(|| {
+            let id = file
+                .strip_prefix(crate::agy::catalog_path()?)
+                .ok()?
+                .to_str()?;
+            valid_uuid(id).then(|| format!("agy/{id}"))
+        })
 }
 
 pub fn key_for_file_in(file: &Path, claude: &Path, copilot: &Path) -> Option<String> {
@@ -238,10 +246,10 @@ pub(crate) fn mtime_ms(meta: &fs::Metadata) -> i64 {
         .unwrap_or(0)
 }
 
-/// Port of `selectTranscriptRows` (legacy/lib/session-store.mjs:7): the newest `cap` rows, plus any
-/// content-search matches from beyond the cap, re-sorted newest-first.
+/// Separate newest-first budgets: a burst of helpers cannot evict ordinary sessions.
+/// Pins, exact refs and content matches may explicitly add rows beyond either cap.
 pub fn select(rows: &[Row], cap: usize, extra: &[PathBuf]) -> Vec<Row> {
-    let mut selected: Vec<Row> = rows.iter().take(cap).cloned().collect();
+    let mut selected = browse_rows(rows, cap);
     if !extra.is_empty() {
         let paths: std::collections::HashSet<_> = extra.iter().collect();
         // A text hit may be an older rollout for the same thread. Load the displayed row even
@@ -265,6 +273,47 @@ pub fn select(rows: &[Row], cap: usize, extra: &[PathBuf]) -> Vec<Row> {
         selected.extend(add);
     }
     selected.sort_by_key(|r| std::cmp::Reverse(r.mtime));
+    selected
+}
+
+fn browse_rows(rows: &[Row], cap: usize) -> Vec<Row> {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    if rows.len() <= cap {
+        return rows.to_vec();
+    }
+    // The catalog already carries agy titles. Only Codex needs a header read to classify;
+    // keep just its result across refreshes, never old prompts or complete rollouts.
+    type Origins = HashMap<PathBuf, (i64, u64, bool)>;
+    static ORIGINS: OnceLock<Mutex<Origins>> = OnceLock::new();
+    let cache = ORIGINS.get_or_init(Mutex::default);
+    let known = std::mem::take(&mut *cache.lock().unwrap());
+    let mut next = Origins::new();
+    let (mut ordinary, mut helpers) = (0, 0);
+    let mut selected = Vec::new();
+    for row in rows {
+        if ordinary == cap && helpers == cap {
+            break;
+        }
+        let helper = match row.source {
+            Source::Agy => row.summary.as_ref().is_some_and(|s| s.title.is_none()),
+            Source::Codex => {
+                let helper = known
+                    .get(&row.file)
+                    .filter(|(m, s, _)| *m == row.mtime && *s == row.size)
+                    .map_or_else(|| crate::codex::is_helper(&row.file), |(_, _, h)| *h);
+                next.insert(row.file.clone(), (row.mtime, row.size, helper));
+                helper
+            }
+            _ => false,
+        };
+        let count = if helper { &mut helpers } else { &mut ordinary };
+        if *count < cap {
+            *count += 1;
+            selected.push(row.clone());
+        }
+    }
+    *cache.lock().unwrap() = next;
     selected
 }
 

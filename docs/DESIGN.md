@@ -140,7 +140,7 @@ glyphs are pairwise distinct.
 | `✦` | new reply | session tab, CLI list | assistant text appended since this session's local dashboard preview | attention |
 | `🗄` | archived | tab `🗄️ archived` (with U+FE0F: terminals draw `🗄` two cells wide, and only that form measures as two), preview line | hidden locally by `^a`; comes back when written to again | dim |
 | `⌂` | everything | tab `⌂ everything` | ordinary, non-archived sessions; an exact identity or full-text hit can also reveal a helper | dim / selection |
-| `⚙` | helpers | tab `⚙ helpers` | non-archived Claude Code companion and `codex exec` runs | dim / selection |
+| `⚙` | helpers | tab `⚙ helpers` | non-archived Codex companion/exec runs and untitled agy conversations | dim / selection |
 | `copilot` | — | tab and preview tag | written by GitHub Copilot CLI | agent tag |
 | `codex` | — | tab and preview tag | Codex rollout; `codex helper` for companion or exec runs (preview adds `· via claude` or `· via exec`, respectively) | agent tag |
 | `agy` | — | tab and preview tag | Antigravity CLI summary, not a decoded conversation body | agent tag |
@@ -426,7 +426,14 @@ files had catalog entries, but 497 more entries had no file. The per-conversatio
 payloads sampled were binary blobs; the separate full-text index covered only part of the
 catalog and groups text by role. Neither is used to reconstruct turns. A saved preview is
 searchable metadata and appears as `summary`, never as `first_prompt` or `last_reply`.
-`summary_only: true` identifies these rows. There is no tail, full-text match or `✦`.
+`summary_only: true` identifies these rows. `find --text` matches the saved title or preview
+as a case-insensitive literal; never search the database as transcript bytes. There is no tail or `✦`.
+
+**Why untitled agy rows are helpers.** A counts-only probe found 647 titled and 560 blank
+titles among 1,207 rows (zero NULL titles). All had blank `source`; there was no mode or
+client column. Only 42 blank-title rows recorded a parent; the other 518 did not. Use a
+missing or blank **native** title as a browsing heuristic for print runs, not proof of
+`--print` or a launcher. An alias does not change it. Emit `helper: true` without `via`.
 
 SQLite is bundled only for native targets. All connections use `mode=ro`. A checkpointed
 catalog is opened immutable so even WAL-mode databases cannot create sidecars. When a WAL
@@ -440,20 +447,21 @@ The query row and an empty list share one `QueryState`, so they cannot disagree.
 `🔍 <query>▏  <mode> · <found>`; the mode is dim, the count takes the role in the table. A filter
 covers the selected tab, which the panel's highlight names, so the query row does not repeat
 it; text search, which reaches past the tab, says `all sessions` (or the tab it is counting in).
-Typing and CLI `find` rank the same metadata among the newest 300 sessions; the dashboard also loads older bookmarks.
+Typing and CLI `find` rank the same metadata. Take the newest 300 ordinary rows plus the
+newest 300 helpers, not 300 per source. Merge by recency; pins, exact refs and text matches
+can add older rows without a duplicate. The dashboard also loads older bookmarks.
 A complete native id or `source:id` ranks first (never fuzzy-match an id), then an exact alias,
 then literal matches in the title, alias, project, first prompt, branch, recorded cwd or source.
 Literal hits rank by position, then recency; only without a literal hit do subsequences count.
 A dashboard refresh keeps the selected session by key if it still matches.
 
 `--source` on `ls` and `find` takes one agent (`claude`, `copilot`, `codex` or `agy`) and intersects
-the other filters. `^f` and `find --text` still search conversations beyond the cap, not
-metadata. With `--source`, `find --text` greps only that agent's transcripts on the selected host;
-`--source agy --text` explains that only metadata search is available.
+the other filters. `^f` and `find --text` search beyond both caps. With `--source`,
+`find --text` searches just that agent; for agy this is catalog text only and needs no ripgrep.
 `ls` and metadata `find` exclude helpers before ranking or limiting. `--helpers` is additive;
-`--source codex`, an exact ref/id, and full-text hits also admit helpers, still subject to the
+`--source codex`, `--source agy`, an exact ref/id, and text hits also admit helpers, still subject to the
 other filters. CLI `find` loads an exact identity from the catalog even outside the browse cap.
-Plain list results mark `[helper]`; only helper rows have `via` and `helper: true` in JSON.
+Plain list results mark `[helper]`. All helpers add `helper: true` in JSON; `via` requires a known launcher.
 
 `pin` and `unpin` change only the set of full local refs in `pins.json`, atomically under its
 own lock. `ls --pinned` and the `★ pinned` collection load the newest file for each exact ref

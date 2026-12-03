@@ -83,7 +83,7 @@ Every [release](https://github.com/theanhgen/sessio/releases) has a `.tar.gz` pe
 - **`⏸ open` tab** — "pick up where you left off": surfaces unfinished sessions (Claude ended asking/proposing and you didn't answer, a prompt got no reply, Claude's recap says the move is yours, or the folder has uncommitted git changes — marked on that folder's newest session). Open sessions are marked with an amber `▶` in any view, and the preview says which reason applies: `▶ unfinished · your prompt got no reply`.
 - **`◆ waiting` tab** — right below `⏸ open`, while any running session has stopped on a question or permission prompt: exactly those sessions, one `↑↓` away. It disappears again once nothing is waiting. The key bar counts them exactly (`◆ 3 waiting on you`) and never drops that hint, however narrow the window.
 - **🔍 Type to filter** — narrows the selected tab among the 300 most recent sessions plus your pins. Type a branch, part of the working directory, a source (`claude`, `copilot`, `codex`, `agy`), or words from the alias, native title, project, first prompt or agy preview. Paste a full `source:id` or native id to put that session first. Exact aliases come next, then literal matches; only if none match does sessio show fuzzy matches (`3 fuzzy matches · none exact`). `^w` (or `⌥⌫`) drops a word; `^u` (or `⌘⌫`) clears the query.
-- **`^f` full-text search** — greps Claude, Copilot and Codex transcripts on disk, including ones older than the 300 the list browses. Only the conversation counts: your prompts, the replies, tool calls and their output, and titles recorded in the transcript. What the agent injects around it (the skill and tool lists, CLAUDE.md, `<system-reminder>` blocks, copies of API requests) is the same in nearly every session, so a match there is ignored. The query row turns to `search in text · all sessions` and shows `searching…`, the match count, or `✗ failed` with the reason in the feedback row. `esc` goes back to filtering the same query. An empty list says why — no sessions yet, nothing in this tab, no filter match, no transcript match — and which key gets you out.
+- **`^f` full-text search** — greps Claude, Copilot and Codex transcripts on disk, including ones older than the browse cap. For agy it searches the catalog's titles and previews instead. Only the conversation counts in transcripts: your prompts, the replies, tool calls and their output, and recorded titles. What the agent injects around it (the skill and tool lists, CLAUDE.md, `<system-reminder>` blocks, copies of API requests) is the same in nearly every session, so a match there is ignored. The query row turns to `search in text · all sessions` and shows `searching…`, the match count, or `✗ failed` with the reason in the feedback row. `esc` goes back to filtering the same query. An empty list says why — no sessions yet, nothing in this tab, no filter match, no transcript match — and which key gets you out.
 - **`^a` archive** — hides a session you're done with from every tab; press again to unarchive. Archived sessions collect in a `🗄 archived` tab (you can still resume from there). The feedback row names the session and says how to get it back (`↑↓ to 🗄 archived, then ^a`). **A session you work in again comes back out on its own** — archiving records when you hid it, and anything written to afterwards is un-hidden on the next refresh. This is a sessio-local declutter list only — the transcript files are never touched, so `claude --resume` still works and Claude's own cleanup still applies.
 - **Live refresh** — the list updates every 2s. `●` and `○` show session age. `◉` means sessio observed an attached Claude process (registry checked against `ps`) or a fresh background job reported `running`. Without an applicable job or attached process, local Claude says `not running`. Copilot, Codex, agy and pulled `--host` rows say `status unknown`.
 - **Background Claude jobs** — a record in `$CLAUDE_CONFIG_DIR/jobs/<job>/state.json` (default `~/.claude/jobs`) annotates its existing Claude transcript, never adds a session. sessio ignores reports older than seven days or older than the transcript's last write. A `blocked` job joins `◆ waiting` and shows its question, or `reason not reported`. Failed jobs say `✗ failed (background)`; `done` and other states appear as words, not live marks. Open these sessions with `claude agents`, not resume, reply or kill. `SESSIO_AGENTS=0` turns job detection off.
@@ -135,21 +135,26 @@ sessio lists local sessions newest first, grouped by folder:
   without a body file. Filter by title, saved preview or folder; `sessions show agy:<id>`
   shows the preview as a **summary**, not a prompt or reply. `↵` resumes with
   `agy --conversation <id>`. JSON rows have `summary_only: true`; `transcript` names the
-  backing catalog, and `prompts` in `show` is `null`. `tail`, `^f` / `find --text`,
-  new-reply marks and live detection do not read agy bodies.
+  backing catalog, and `prompts` in `show` is `null`. `^f` / `find --text` search only the
+  saved title and preview. There is no transcript tail, new-reply mark or live detection.
+  Conversations with no native title go in **`⚙ helpers`** rather than ordinary project
+  tabs. This groups headless review runs without claiming agy recorded how they started:
+  an untitled interactive session also appears there. `--source agy` includes both.
 
-Missing sources are skipped. All four share the same 300-session browse cap; the dashboard also loads older bookmarks.
+Missing sources are skipped. Browse the newest 300 ordinary sessions across sources, plus up
+to 300 helpers across sources. Helpers never displace ordinary rows; pins and text matches
+can reach past either cap.
 
 ## Keys
 
 | Key | Action |
 |---|---|
-| `↑` / `↓` | switch project or collection, including `★ pinned` for bookmarks and `⚙ helpers` for Codex companion and exec runs. To list a repo across worktrees, use `sessions ls --repo` |
+| `↑` / `↓` | switch project or collection, including `★ pinned` for bookmarks and `⚙ helpers` for Codex companion/exec and untitled agy runs. To list a repo across worktrees, use `sessions ls --repo` |
 | `←` / `→` | move between session tabs (`→` reveals more); `✦` means a new reply since you last previewed that session |
 | type | filter the newest 300 plus pins by alias, title, project, first prompt, branch, cwd, source or exact ref, within the selected tab |
 | `^w` / `⌥⌫` | delete the last word of the query |
 | `^u` / `⌘⌫` | clear the whole query |
-| `^f` | full-text search Claude, Copilot and Codex transcripts on disk, past the 300 too (needs ripgrep). For agy summaries, type to filter instead |
+| `^f` | search transcript text and saved agy titles/previews, including helpers and older sessions (needs ripgrep) |
 | `^a` | archive / unarchive the selected session (sessio-local hide only) |
 | `^r` | send one Claude turn without opening it; `sessions reply --json` returns the answer to a script |
 | `^t` | follow the selected running Claude session, read-only; any move stops following. For a one-time transcript read, use `sessions tail <ref>` (agy: `show` for the summary) |
@@ -174,7 +179,7 @@ sessions ls                        # recent sessions, newest first (20; -n 0 for
 sessions ls --here --open          # unfinished work in this folder's project
 sessions ls --repo                 # this Git checkout and its linked worktrees
 sessions ls --waiting              # running sessions blocked on you
-sessions ls --helpers              # ordinary sessions and Codex companion/exec runs
+sessions ls --helpers              # ordinary sessions plus Codex and agy helpers
 sessions find "login bug"          # same metadata search as typing in the dashboard
 sessions find "fix/login" --source codex  # look for a branch among Codex sessions
 sessions find --text ECONNRESET    # search inside every transcript (needs rg)
@@ -234,7 +239,7 @@ sessions digest --host lansium     # what happened over there; `sessions --host 
 - **Filters** for `ls` and `find`: `-p`/`--project <name>`, `--here`, `--open`, `--running`,
   `--waiting`, `--archived`, `--helpers`, `-n`/`--limit <N>`, `--source <claude|copilot|codex|agy>`.
   By default, `ls` and metadata `find` omit helper runs. `--helpers` adds them; `--source codex`
-  includes both ordinary Codex and helper runs. `find` with a full native id or `source:id` and
+  and `--source agy` each include that agent's helpers. `find` with a full native id or `source:id` and
   `find --text` can return a matching helper even beyond the browse cap. Other filters still
   apply, including `--archived` to see archived matches. Helper rows say `[helper]` in text
   and add `"helper": true` in JSON.

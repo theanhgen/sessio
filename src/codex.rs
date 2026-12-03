@@ -216,7 +216,17 @@ fn events(reader: impl BufRead, mut visit: impl FnMut(&Value, u64) -> bool) -> b
 }
 
 pub fn head(file: &Path) -> Head {
+    read_head(file, false)
+}
+
+/// Selection needs the origin, not a prompt or a tail. Normal rollouts start with session_meta.
+pub(crate) fn is_helper(file: &Path) -> bool {
+    read_head(file, true).helper_via.is_some()
+}
+
+fn read_head(file: &Path, origin_only: bool) -> Head {
     let mut h = Head::default();
+    let mut have_origin = false;
     if let Ok(f) = File::open(file) {
         events(BufReader::new(f), |o, _| {
             if o["type"] == "session_meta" {
@@ -226,11 +236,17 @@ pub fn head(file: &Path) -> Head {
                     .filter(|s| Path::new(s).is_absolute())
                     .and_then(valid_path);
                 h.branch = p["git"]["branch"].as_str().map(sanitize);
-                h.helper_via = match p["originator"].as_str() {
-                    Some("Claude Code") => Some("claude"),
-                    Some("codex_exec") => Some("exec"),
-                    _ => None,
-                };
+                if !have_origin {
+                    h.helper_via = match p["originator"].as_str() {
+                        Some("Claude Code") => Some("claude"),
+                        Some("codex_exec") => Some("exec"),
+                        _ => None,
+                    };
+                    have_origin = true;
+                }
+                if origin_only {
+                    return false;
+                }
             } else if let Some(("user", text)) = visible(o) {
                 h.first = Some(text);
                 h.first_ts = o["timestamp"].as_str().map(str::to_owned);

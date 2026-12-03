@@ -56,8 +56,8 @@ const PROJECT_MAX: usize = 20;
 pub fn usage() -> String {
     format!(
         "sessio {} — find and resume past Claude Code, Copilot CLI, Codex CLI and Antigravity CLI sessions.
-Codex runs launched by Claude Code or `codex exec` live in ⚙ helpers, not the default tabs.
-agy reads titles, workspaces and summaries only: use find or show, not find --text or tail.
+Untitled agy runs and Codex companion/exec runs live in ⚙ helpers, not the default tabs.
+For agy, find --text searches only saved titles and previews; use show, not tail.
 Running detection, reply, follow and kill are Claude-only.
 
 USAGE:
@@ -121,9 +121,9 @@ FILTERS (ls, find):
   --waiting              waiting on you    --archived   archived sessions only
   --pinned               ls only: local bookmarks, including helpers and sessions older
                          than the newest 300; archive hides a pin without removing it
-  --source <agent>       only claude, copilot, codex or agy (codex includes helpers)
-  --helpers              include helper runs alongside ordinary sessions; a full id/ref
-                         in find or a find --text hit also includes the matching helper
+  --source <agent>       only claude, copilot, codex or agy (includes that agent's helpers)
+  --helpers              include the newest 300 helpers alongside the newest 300 ordinary sessions
+                         (a full id/ref or find --text hit can reach past either cap)
   -n, --limit <N>        default {DEFAULT_LIMIT}, 0 for all
   --json                 one JSON array, for scripts and agents
   --host <name>          read a pulled machine instead of this one (ls, find,
@@ -597,20 +597,14 @@ fn list(o: &Opts, query: Option<&str>) -> Result<(), Fail> {
     // --text greps every transcript on disk, and its matches are loaded even past the 300 cap.
     let files: Option<HashSet<PathBuf>> = match query.filter(|_| o.text) {
         Some(q) => {
-            if o.source == Some(Source::Agy) {
-                return Err(err(format!(
-                    "{}; use find without --text",
-                    sessio::agy::SUMMARY_ONLY
-                )));
-            }
-            if search::rg_path().is_none() {
+            if o.source != Some(Source::Agy) && search::rg_path().is_none() {
                 return Err(err(format!(
                     "find --text needs ripgrep (rg) on PATH · {}",
                     search::INSTALL_HINT
                 )));
             }
             Some(
-                search::content_search(q, &search::roots_for(o.source))
+                search::session_text(q, o.source)
                     .map_err(|e| err(format!("full-text search failed: {e}")))?,
             )
         }
@@ -644,7 +638,7 @@ fn list(o: &Opts, query: Option<&str>) -> Result<(), Fail> {
                 && (!it.is_helper()
                     || o.helpers
                     || o.pinned
-                    || o.source == Some(Source::Codex)
+                    || o.source == Some(it.source)
                     || o.text
                     || query.is_some_and(|q| it.matches_identity(q)))
                 && o.source.is_none_or(|s| it.source == s)

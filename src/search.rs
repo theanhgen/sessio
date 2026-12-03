@@ -71,6 +71,35 @@ pub fn content_search(term: &str, roots: &[PathBuf]) -> Result<HashSet<PathBuf>,
     Ok(keep_conversation(candidates, term))
 }
 
+/// Search readable transcripts and, for agy, only the saved title and preview.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn session_text(
+    term: &str,
+    source: Option<crate::discover::Source>,
+) -> Result<HashSet<PathBuf>, String> {
+    use crate::discover::Source;
+    if term.is_empty() {
+        return Err("nothing to search for".into());
+    }
+    let mut hits = if source == Some(Source::Agy) {
+        HashSet::new()
+    } else {
+        content_search(term, &roots_for(source))?
+    };
+    if crate::discover::host().is_none() && source.is_none_or(|s| s == Source::Agy) {
+        let q = term.to_lowercase();
+        hits.extend(crate::agy::scan().into_iter().filter_map(|row| {
+            let s = row.summary?;
+            [s.title, s.preview]
+                .into_iter()
+                .flatten()
+                .any(|t| t.to_lowercase().contains(&q))
+                .then_some(row.file)
+        }));
+    }
+    Ok(hits)
+}
+
 /// The candidates whose match is in the conversation, checked in parallel.
 fn keep_conversation(candidates: HashSet<PathBuf>, term: &str) -> HashSet<PathBuf> {
     let files: Vec<PathBuf> = candidates.into_iter().collect();

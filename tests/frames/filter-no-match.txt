@@ -3,7 +3,7 @@
  ⌂ everyt… │ 🔍 kubernetes▏  filter · no matches
  ⏸ open    │   nothing in ⌂ everything matches "kubernetes"
  ◆ waiting │   newest 300 + pins: alias, title, project, fi…
- ╌╌╌╌╌╌╌╌  │   ^f searches transcript text instead (except…
+ ╌╌╌╌╌╌╌╌  │   ^f searches transcripts and saved agy summar…
  web-app   │   ^w drops a word · ^u clears the query
  api       │
  cli-tool  │
@@ -22,7 +22,7 @@
  ⌂ everyt… │ 🔍 kubernetes▏  filter · no matches
  ⏸ open    │   nothing in ⌂ everything matches "kubernetes"
  ◆ waiting │   newest 300 + pins: alias, title, project, first prompt, branch,…
- ╌╌╌╌╌╌╌╌  │   ^f searches transcript text instead (except agy summaries)
+ ╌╌╌╌╌╌╌╌  │   ^f searches transcripts and saved agy summaries instead
  web-app   │   ^w drops a word · ^u clears the query
  api       │
  cli-tool  │
@@ -47,7 +47,7 @@
  ⌂ everything  6   7  │ 🔍 kubernetes▏  filter · no matches
  ⏸ open        2   3  │   nothing in ⌂ everything matches "kubernetes"
  ◆ waiting     1   1  │   newest 300 + pins: alias, title, project, first prompt, branch, cwd, source o…
- ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │   ^f searches transcript text instead (except agy summaries)
+ ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │   ^f searches transcripts and saved agy summaries instead
  web-app       2   2  │   ^w drops a word · ^u clears the query
  api           2   2  │
  cli-tool      2   2  │
@@ -74,7 +74,7 @@
  ⌂ everything   6   7  │ 🔍 kubernetes▏  filter · no matches
  ⏸ open         2   3  │   nothing in ⌂ everything matches "kubernetes"
  ◆ waiting      1   1  │   newest 300 + pins: alias, title, project, first prompt, branch, cwd, source or exact ref
- ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │   ^f searches transcript text instead (except agy summaries)
+ ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │   ^f searches transcripts and saved agy summaries instead
  web-app        2   2  │   ^w drops a word · ^u clears the query
  api            2   2  │
  cli-tool       2   2  │
@@ -115,7 +115,7 @@
  ⌂ everyt… │ 🔍 kubernetes▏  filter · no matches
  ⏸ open    │   nothing in ⌂ everything matches "k…
  ◆ waiting │   newest 300 + pins: alias, title, p…
- ╌╌╌╌╌╌╌╌  │   ^f searches transcript text instea…
+ ╌╌╌╌╌╌╌╌  │   ^f searches transcripts and saved…
  web-app   │   ^w drops a word · ^u clears the qu…
  api       │
  cli-tool  │

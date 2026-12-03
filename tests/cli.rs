@@ -243,9 +243,30 @@ fn agy_lists_and_resumes_summary_rows_without_opening_a_body() {
         ["agy", "--conversation", D]
     );
     assert!(stderr(&f.run(&["tail", "agy:dddd", "--json"])).contains("summaries only"));
-    assert!(
-        stderr(&f.run(&["find", "--source", "agy", "--text", "swatches"]))
-            .contains("without --text")
+    assert_eq!(
+        f.ids(&["find", "--source", "agy", "--text", "SWATCHES", "--json"]),
+        [A]
+    );
+    assert!(f
+        .ids(&[
+            "find",
+            "--source",
+            "agy",
+            "--text",
+            "not readable",
+            "--json"
+        ])
+        .is_empty());
+    assert!(shown.get("helper").is_none());
+    let helper = f.json(&["show", "agy:dddd", "--json"]);
+    assert_eq!(helper["helper"], true);
+    assert!(helper.get("via").is_none(), "no launcher recorded");
+    assert!(f
+        .ids(&["find", "Untitled agy conversation", "--json"])
+        .is_empty());
+    assert_eq!(
+        f.ids(&["find", "Untitled agy conversation", "--helpers", "--json"]),
+        [D]
     );
     assert!(stderr(&f.run(&["reply", "agy:aaaa", "sample"])).contains("Claude-only"));
     assert!(stderr(&f.run(&["kill", "agy:aaaa"])).contains("Claude-only"));
@@ -286,6 +307,95 @@ fn absent_or_unreadable_agy_catalog_does_not_hide_other_sources() {
     fs::create_dir_all(&root).unwrap();
     fs::write(root.join("conversation_summaries.db"), b"not a database").unwrap();
     assert_eq!(f.ids(&["ls", "--json"]), [A, B, C]);
+}
+
+/// Recent print-like runs: the catalog does not record argv, only the missing native title.
+fn agy_helpers(f: &Fixture, count: usize) {
+    let root = f.home().join(".gemini/antigravity-cli");
+    fs::create_dir_all(&root).unwrap();
+    let db = rusqlite::Connection::open(root.join("conversation_summaries.db")).unwrap();
+    db.execute_batch(
+        "CREATE TABLE conversation_summaries(conversation_id TEXT PRIMARY KEY,
+        title TEXT, preview TEXT, workspace_uris TEXT, last_modified_time datetime)",
+    )
+    .unwrap();
+    db.execute(
+        "WITH RECURSIVE series(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM series WHERE i+1<?1)
+        INSERT INTO conversation_summaries SELECT printf('bbbb0000-0000-4000-8000-%012d',i),
+        CASE i%3 WHEN 0 THEN NULL WHEN 1 THEN '' ELSE '   ' END,
+        CASE i WHEN 0 THEN 'Buried helper preview' ELSE 'Recent helper preview' END, NULL,
+        datetime('now', printf('-%d seconds', ?1-i)) FROM series",
+        [count as i64],
+    )
+    .unwrap();
+}
+
+#[test]
+fn helpers_have_a_shared_cap_without_evicting_any_ordinary_rows() {
+    use sessio::discover::CAP;
+    let f = Fixture::new("helper-budgets");
+    with_copilot(&f);
+    let alpha = f.work("alpha");
+    for n in 0..CAP {
+        f.transcript(
+            &format!("ordinary-{n}"),
+            &alpha,
+            86_400 + n as u64,
+            &[user("ordinary sample", &alpha, "2020-01-01T00:00:00Z")],
+        );
+    }
+    let before = f.ids(&["ls", "--json", "-n", "0"]);
+    assert_eq!(before.len(), CAP);
+    assert!(
+        before.contains(&D.to_owned()),
+        "Copilot is in the ordinary list"
+    );
+
+    agy_helpers(&f, CAP + 1);
+    rollout(
+        &f,
+        "01",
+        A,
+        &[json!({"type":"session_meta","payload":{"originator":"codex_exec"}})],
+    );
+    assert_eq!(f.ids(&["ls", "--json", "-n", "0"]), before);
+    let all = f.json(&["ls", "--helpers", "-n", "0", "--json"]);
+    let helpers: Vec<_> = all
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["helper"] == true)
+        .collect();
+    assert_eq!(all.as_array().unwrap().len(), CAP * 2);
+    assert_eq!(helpers.len(), CAP);
+    assert_eq!(helpers.iter().filter(|r| r["source"] == "codex").count(), 1);
+    assert_eq!(
+        f.ids(&["ls", "--source", "agy", "-n", "0", "--json"]).len(),
+        CAP - 1
+    );
+    let buried = "bbbb0000-0000-4000-8000-000000000000";
+    assert!(!helpers.iter().any(|r| r["id"] == buried));
+    assert_eq!(
+        f.ids(&["find", &format!("agy:{buried}"), "--json"]),
+        [buried]
+    );
+    assert_eq!(
+        f.ids(&[
+            "find",
+            "--source",
+            "agy",
+            "--text",
+            "buried helper",
+            "--json"
+        ]),
+        [buried]
+    );
+    if sessio::search::rg_path().is_some() {
+        assert_eq!(
+            f.ids(&["find", "--text", "buried helper", "--json"]),
+            [buried]
+        );
+    }
 }
 
 fn job(f: &Fixture, name: &str, record: Value) {
@@ -1113,11 +1223,7 @@ fn codex_text_match_in_an_older_copy_loads_one_thread_beyond_the_browse_cap() {
             .set_modified(when)
             .unwrap();
     }
-    let dir = f.root.join("claude/projects/sample");
-    fs::create_dir_all(&dir).unwrap();
-    for n in 0..sessio::discover::CAP {
-        fs::write(dir.join(format!("sample-{n}.jsonl")), "").unwrap();
-    }
+    agy_helpers(&f, sessio::discover::CAP);
     assert!(!f
         .ids(&["ls", "--helpers", "--json", "-n", "0"])
         .contains(&D.to_string()));

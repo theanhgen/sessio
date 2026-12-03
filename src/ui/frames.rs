@@ -529,15 +529,19 @@ fn scenes() -> Vec<(&'static str, Scene)> {
             let mut app = app_of(&[S {
                 source: Source::Agy,
                 recap: None,
-                ..S::new("catalog", "Compare sample catalogs", 12)
+                ..S::new("catalog", "Untitled agy conversation", 12)
             }]);
             let it = &mut app.items[0];
+            it.title = None;
+            it.ai = None;
             it.first = None;
             it.branch = None;
             it.detail = Some(Detail {
                 summary: Some("Two entries still need a sample.".into()),
                 ..Default::default()
             });
+            app.rebuild_tabs();
+            select_tab(&mut app, HELPERS_TAB);
             app
         }),
         ("unicode", |_, _| {
