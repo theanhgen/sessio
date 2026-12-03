@@ -136,7 +136,7 @@ A <ref> is claude:<id>, copilot:<id>, codex:<id> or agy:<id>. A unique id or pre
 ls prints a safe abbreviation; JSON rows give the full ref. For a pulled row,
 pass its --host separately.
 Rows show the recorded model when known. Host last pulled is the age of the host
-snapshot, not the transcript. Waiting notifications show counts, never prompts.
+snapshot, not the transcript.
 Marks: ◆ waiting on you · ◉ running · ▶ unfinished
        ✦ new reply since the local dashboard preview; CLI reads leave it marked.
 Fresh background jobs join their Claude transcripts (SESSIO_AGENTS=0 disables).

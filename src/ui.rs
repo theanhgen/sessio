@@ -1181,9 +1181,25 @@ fn announce_waiting(app: &mut App, items: &[Item], live: &crate::live::LiveMap) 
     }
     let waits = notify::waits(items, live);
     let ids = notify::newly_waiting(&notify::waits(&app.items, &app.live), &waits);
-    if let Some(msg) = notify::message(ids.len()) {
+    if ids.is_empty() {
+        return;
+    }
+    let waiting: Vec<(String, String)> = ids
+        .iter()
+        .map(|id| {
+            let title = items
+                .iter()
+                .find(|it| it.source == Source::Claude && &it.id == id)
+                .map(|it| sanitize(it.display_name()))
+                .unwrap_or_else(|| id.chars().take(8).collect());
+            let why = sanitize(waits[id.as_str()].0);
+            (title, why)
+        })
+        .collect();
+    if let Some(msg) = notify::message(&waiting) {
+        // One session named: a click on the notification brings its window forward.
         let tty = match ids.as_slice() {
-            [id] => waits[id.as_str()],
+            [id] => waits[id.as_str()].1,
             _ => None,
         };
         notify::post(&msg, tty);
@@ -3678,7 +3694,7 @@ fn help_lines(cols: usize, rows: usize) -> Vec<Line<'static>> {
         group(
             "process",
             Span::styled("◆ waiting", theme::attention().add_modifier(Modifier::BOLD)),
-            "see reason here; notifications show counts only",
+            "question or permission prompt; background: see the reason",
         ),
         group(
             "",
@@ -4760,7 +4776,7 @@ mod tests {
             crate::notify::newly_waiting(&prev, &now),
             std::slice::from_ref(&items[0].id)
         );
-        assert_eq!(now[items[0].id.as_str()], None);
+        assert_eq!(now[items[0].id.as_str()], ("Which sample?", None));
         assert!(crate::notify::newly_waiting(&now, &now).is_empty());
     }
 

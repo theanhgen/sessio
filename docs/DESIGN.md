@@ -190,9 +190,9 @@ the tab, count, notification and CLI filters. Job notifications have no tty to f
 `background` field is separate from the existing PID-bearing `running` field. No agent command
 is run to observe a job; `SESSIO_AGENTS=0` disables this read.
 
-Announce a new wait once, never on startup or just because its question changed. Simultaneous
-transitions share a count-only notification. No title, alias, prompt or waiting reason goes
-to the notification backend; a single attached session may still supply a tty for a click.
+Announce a new wait once, never on startup or just because its question changed. A single
+wait names the session (title clipped to 60 characters) and includes its reported reason.
+Simultaneous transitions share one count instead. A single attached session supplies its tty for a click.
 
 - The parts are joined by ` · ` and **wrap between parts**, continuation rows indented two
   columns, so a narrow window keeps the pid and tty (the route to the running window) instead of

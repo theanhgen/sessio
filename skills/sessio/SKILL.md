@@ -241,7 +241,8 @@ the command for the user to run **on that host**. Actual resume, `reply`, `name`
 You never run a bare `sessions` yourself, but the user may ask about what it shows. While it is
 open, a running session that starts waiting on the user (`◆`, a permission prompt or a question)
 posts a macOS notification titled `sessio` (the terminal bell elsewhere) and shows in the
-dashboard's bottom row. Notifications count new waits only, without titles or questions;
+dashboard's bottom row. A single new wait shows its session title and reason. A continuing
+wait does not repeat; simultaneous waits share a count.
 `SESSIO_NOTIFY=0` turns that off. `sessions ls --waiting --json` is the
 same list without the dashboard. Its keys are listed under `KEYS` in `sessions --help`, and `?`
 inside it explains every key and mark.
