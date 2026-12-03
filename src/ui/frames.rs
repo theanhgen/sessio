@@ -94,6 +94,7 @@ fn item(n: usize, s: &S) -> Item {
         name: s.name.into(),
         alias: None,
         pinned: false,
+        replies: Default::default(),
         project: s.project.into(),
         hay: format!("{} {} {}", s.name, s.project, s.first).to_lowercase(),
         detail: Some(Detail {
@@ -140,12 +141,14 @@ fn app_of(sessions: &[S]) -> App {
         issue_cur: 0,
         reply_top: None,
         reply_view: None,
+        displayed: None,
         tx,
     };
     // Every detail is already read, as a refresh would find it cached.
     for it in &app.items {
         if let Some(d) = &it.detail {
-            app.details.insert(it.key.clone(), (it.mtime, d.clone()));
+            app.details
+                .insert(it.key.clone(), (detail_stamp(it), d.clone()));
         }
     }
     app.tabs = app.tabs_now();
@@ -286,6 +289,14 @@ fn scenes() -> Vec<(&'static str, Scene)> {
         ("normal", |_, _| {
             let mut app = standard();
             select_session(&mut app, "dark mode tokens");
+            app
+        }),
+        ("new-reply", |_, _| {
+            let mut app = standard();
+            app.items[1].replies = model::Replies {
+                seen: Some(12),
+                reply_end: 44,
+            };
             app
         }),
         ("alias", |_, _| {

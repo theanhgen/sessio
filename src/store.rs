@@ -21,6 +21,29 @@ pub type Aliases = BTreeMap<String, String>;
 /// Bookmarks are identities, not paths or instructions to start a session.
 pub type Pins = BTreeSet<String>;
 
+/// Byte positions are meaningful only within one transcript, even if a ref has two rollouts.
+pub type Seen = BTreeMap<String, BTreeMap<PathBuf, u64>>;
+
+pub fn local_seen() -> Seen {
+    read_local(&state_dir().join("seen.json")).unwrap_or_default()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn mark_seen(reference: &str, file: &Path, through: u64) -> io::Result<()> {
+    update_local("seen", |seen: &mut Seen| {
+        let files = seen.entry(reference.into()).or_default();
+        if files
+            .get(file)
+            .is_some_and(|&old| old >= through && fs::metadata(file).is_ok_and(|m| m.len() >= old))
+        {
+            return false;
+        }
+        files.insert(file.into(), through);
+        true
+    })?;
+    Ok(())
+}
+
 pub fn alias_label(label: &str) -> Option<&str> {
     let trimmed = crate::safety::js_trim(label);
     (!trimmed.is_empty()

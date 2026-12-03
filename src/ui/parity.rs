@@ -38,10 +38,12 @@ fn event(name: &str) -> KeyEvent {
 }
 
 fn text(app: &mut App, cols: usize, rows: usize) -> Vec<String> {
-    frame_lines(app, cols, rows)
+    let rows = frame_lines(app, cols, rows)
         .into_iter()
         .map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect::<String>())
-        .collect()
+        .collect();
+    app.acknowledge_displayed(|_, _, _| Ok(()));
+    rows
 }
 
 /// The two handlers side by side, on identical apps.
@@ -124,6 +126,17 @@ fn navigation_reads_the_same() {
     each_size(|p| {
         p.keys(&["ArrowDown", "ArrowDown", "ArrowRight", "ArrowRight", "ArrowLeft", "ArrowUp"]);
         p.keys(&["ArrowUp", "ArrowUp", "ArrowUp", "ArrowDown", "ArrowRight", "ArrowRight", "ArrowRight"]);
+    });
+}
+
+#[test]
+fn reading_the_marked_reply_clears_only_its_marker() {
+    each_size(|p| {
+        assert!(p.term.items[1].replies.new_reply());
+        p.keys(&["ArrowRight"]);
+        assert!(!p.page.items[1].replies.new_reply());
+        assert!(!p.term.items[1].replies.new_reply());
+        assert!(p.term.items[1].open);
     });
 }
 

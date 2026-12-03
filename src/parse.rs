@@ -72,6 +72,23 @@ fn str_field<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
     v.get(key).and_then(Value::as_str)
 }
 
+fn assistant_reply(o: &Value) -> Option<String> {
+    if str_field(o, "type") != Some("assistant") || o["isMeta"] == true || o["isSidechain"] == true
+    {
+        return None;
+    }
+    let text = o["message"]["content"]
+        .as_array()?
+        .iter()
+        .filter(|b| b["type"] == "text")
+        .filter_map(|b| b["text"].as_str())
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let text = sanitize(&text);
+    let text = js_trim(&text);
+    (!text.is_empty()).then(|| text.into())
+}
+
 /// Claude writes an away-recap when you leave a session: `{type: "system", subtype:
 /// "away_summary"}` with a goal / state / whose-move paragraph in `content`. Returns it with the
 /// trailing UI hint stripped, which is noise in a preview.
@@ -416,6 +433,52 @@ fn tail_candidates(source: Source) -> &'static regex::bytes::Regex {
     cache.get_or_init(|| Regex::new(pattern).expect("constant tail pattern"))
 }
 
+/// Inspect only bytes appended since a dashboard visit (or the previous refresh).
+/// Stop at the first new answer: even gigabytes of tool output after it are irrelevant.
+/// Otherwise return the complete-record boundary for the next refresh.
+pub(crate) fn appended_replies(
+    source: Source,
+    path: &Path,
+    from: u64,
+    end: u64,
+) -> std::io::Result<(u64, u64)> {
+    let mut f = File::open(path)?;
+    f.seek(SeekFrom::Start(from))?;
+    let mut reader = BufReader::new(f.take(end - from));
+    let mut line = Vec::new();
+    let mut cursor = from;
+    static CANDIDATE: std::sync::OnceLock<regex::bytes::Regex> = std::sync::OnceLock::new();
+    let candidate = CANDIDATE
+        .get_or_init(|| regex::bytes::Regex::new(r#""(?:assistant|assistant\.message)""#).unwrap());
+    loop {
+        line.clear();
+        if reader.read_until(b'\n', &mut line)? == 0 {
+            break;
+        }
+        // A writer can be halfway through its final record; revisit those bytes next time.
+        if !line.ends_with(b"\n") && serde_json::from_slice::<serde::de::IgnoredAny>(&line).is_err()
+        {
+            break;
+        }
+        cursor += line.len() as u64;
+        if !candidate.is_match(&line) {
+            continue;
+        }
+        let Ok(o) = serde_json::from_slice::<Value>(&line) else {
+            continue;
+        };
+        let assistant = match source {
+            Source::Claude => assistant_reply(&o).is_some(),
+            Source::Copilot => crate::copilot::assistant_reply(&o).is_some(),
+            Source::Codex => matches!(crate::codex::tail_entry(&o), Some((Who::Assistant, _))),
+        };
+        if assistant {
+            return Ok((cursor, cursor));
+        }
+    }
+    Ok((cursor, 0))
+}
+
 /// Read from one observed EOF, even if the writer appends. Each expansion reads only the
 /// older prefix. The extra look-behind byte distinguishes a line boundary from a cut record.
 pub fn conversation_tail(
@@ -697,6 +760,44 @@ mod tests {
     }
 
     #[test]
+    fn a_partial_reply_is_not_acknowledged_or_skipped_on_refresh() {
+        let path = transcript("split-reply", &[prompt("sample")]);
+        let before = std::fs::metadata(&path).unwrap().len();
+        let line = said("sample answer").to_string();
+        let write = |bytes: &[u8]| {
+            use std::io::Write;
+            std::fs::OpenOptions::new()
+                .append(true)
+                .open(&path)
+                .unwrap()
+                .write_all(bytes)
+                .unwrap();
+        };
+        write(&line.as_bytes()[..line.len() - 1]);
+        let end = || std::fs::metadata(&path).unwrap().len();
+        assert_eq!(detail(&path).read_through, Some(0));
+        assert_eq!(
+            appended_replies(Source::Claude, &path, before, end()).unwrap(),
+            (before, 0)
+        );
+        write(b"}");
+        let answer = end();
+        assert_eq!(detail(&path).read_through, Some(answer));
+        assert_eq!(
+            appended_replies(Source::Claude, &path, before, answer).unwrap(),
+            (answer, answer)
+        );
+        write(b"\n");
+        write(tool("Read").to_string().as_bytes());
+        assert_eq!(detail(&path).read_through, Some(answer + 1));
+        assert_eq!(
+            appended_replies(Source::Claude, &path, answer, end()).unwrap(),
+            (end(), 0)
+        );
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn a_cut_message_is_reassembled_without_reading_past_the_observed_eof() {
         let text = "sample".repeat(100_000);
         let mut bytes = format!("{}\n{}\n", prompt(&text), said("original end")).into_bytes();
@@ -835,6 +936,9 @@ mod tests {
 /// reply carries no timestamp, where `tail()` keeps the previous value.
 #[derive(Debug, Default, Clone)]
 pub struct Detail {
+    /// End of the reply rendered from this snapshot. Zero means a successful read without
+    /// a reply; an unreadable transcript has no cursor. Metadata alone never advances it.
+    pub read_through: Option<u64>,
     pub cwd: Option<String>,
     pub first: Option<String>,
     pub last: Option<String>,
@@ -885,13 +989,19 @@ pub fn detail(path: &Path) -> Detail {
     // Claude Code writes one line per content block of a single API response, each repeating
     // the same `message.id` and the same `usage` object, so usage is counted once per id.
     let mut counted: HashSet<String> = HashSet::new();
+    let mut end = 0;
 
     loop {
         buf.clear();
         match reader.read_until(b'\n', &mut buf) {
-            Ok(0) | Err(_) => break,
+            Ok(0) => {
+                d.read_through.get_or_insert(0);
+                break;
+            }
+            Err(_) => break,
             Ok(_) => {}
         }
+        end += buf.len() as u64;
         let line = line_str(&buf);
 
         // Parsed here when the line carries usage, and reused by the reply branch below.
@@ -943,7 +1053,6 @@ pub fn detail(path: &Path) -> Detail {
                     _ => {}
                 }
             }
-            continue;
         }
 
         // Auto-compact recap; keep the latest and strip the boilerplate preamble.
@@ -974,34 +1083,22 @@ pub fn detail(path: &Path) -> Detail {
             continue;
         }
 
-        if line.contains("\"type\":\"assistant\"") && line.contains("\"type\":\"text\"") {
+        if line.contains("\"assistant\"") && line.contains("\"text\"") {
             if let Some(o) = assistant.or_else(|| serde_json::from_str::<Value>(&line).ok()) {
                 if str_field(&o, "type") == Some("assistant") {
-                    if let Some(blocks) = o
-                        .get("message")
-                        .and_then(|m| m.get("content"))
-                        .and_then(Value::as_array)
-                    {
-                        let joined = blocks
-                            .iter()
-                            .filter(|b| str_field(b, "type") == Some("text"))
-                            .map(|b| str_field(b, "text").unwrap_or(""))
-                            .collect::<Vec<_>>()
-                            .join("\n\n");
-                        let text = sanitize(&joined);
-                        if !js_trim(&text).is_empty() {
-                            d.reply = Some(js_trim(&text).to_string());
-                            d.reply_ts = str_field(&o, "timestamp").map(str::to_string);
-                        }
-                        if d.cwd.is_none() {
-                            if let Some(c) = str_field(&o, "cwd").filter(|c| !c.is_empty()) {
-                                d.cwd = valid_path(c);
-                            }
+                    if let Some(text) = assistant_reply(&o) {
+                        d.reply = Some(text);
+                        d.read_through = Some(end);
+                        d.reply_ts = str_field(&o, "timestamp").map(str::to_string);
+                    }
+                    if d.cwd.is_none() {
+                        if let Some(c) = str_field(&o, "cwd").filter(|c| !c.is_empty()) {
+                            d.cwd = valid_path(c);
                         }
                     }
+                    continue;
                 }
             }
-            continue;
         }
 
         if line.contains("\"promptSource\":\"") {

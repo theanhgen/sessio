@@ -65,11 +65,81 @@ pub struct Item {
     pub name: String,
     pub alias: Option<String>,
     pub pinned: bool,
+    pub replies: Replies,
     pub project: String,
     pub hay: String,
 
     /// Filled lazily for the highlighted row only.
     pub detail: Option<Detail>,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Replies {
+    pub seen: Option<u64>,
+    pub reply_end: u64,
+}
+
+impl Replies {
+    pub fn new_reply(self) -> bool {
+        self.seen.is_some_and(|seen| self.reply_end > seen)
+    }
+}
+
+/// Reuse the evidence on warm refresh. Even a large tool result after the reply must
+/// neither create a mark nor push one out of a bounded tail window.
+pub fn annotate_replies(items: &mut [Item]) {
+    #[derive(Clone, Copy)]
+    struct Scan {
+        from: u64,
+        through: u64,
+        reply_end: u64,
+        size: u64,
+        mtime: i64,
+    }
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, Scan>>> = OnceLock::new();
+    let seen = store::local_seen();
+    let cache = CACHE.get_or_init(Mutex::default);
+    let previous = std::mem::take(&mut *cache.lock().unwrap());
+    let mut next = HashMap::new();
+    for it in items {
+        let Some(&offset) = seen
+            .get(&it.reference())
+            .and_then(|s| s.get(&it.file))
+            .filter(|&&n| n <= it.size)
+        else {
+            continue;
+        };
+        let mut scan = previous
+            .get(&it.file)
+            .copied()
+            .filter(|c| {
+                c.from == offset
+                    && (c.size < it.size || (c.size == it.size && c.mtime == it.mtime))
+            })
+            .unwrap_or(Scan {
+                from: offset,
+                through: offset,
+                reply_end: 0,
+                size: offset,
+                mtime: it.mtime,
+            });
+        if scan.reply_end == 0 && scan.size < it.size {
+            if let Ok((through, reply_end)) =
+                parse::appended_replies(it.source, &it.file, scan.through, it.size)
+            {
+                scan.through = through;
+                scan.reply_end = reply_end;
+                scan.size = it.size;
+                scan.mtime = it.mtime;
+            }
+        }
+        it.replies = Replies {
+            seen: Some(offset),
+            reply_end: scan.reply_end,
+        };
+        next.insert(it.file.clone(), scan);
+    }
+    *cache.lock().unwrap() = next;
 }
 
 impl Item {
@@ -153,6 +223,7 @@ pub fn load(extra: &[PathBuf]) -> Vec<Item> {
     let pins = pinned_files(&rows, &store::local_pins().unwrap_or_default());
     let extra: Vec<_> = extra.iter().chain(&pins).cloned().collect();
     let mut items = load_with(&rows, &extra, false, &store::local_aliases(), &pins);
+    annotate_replies(&mut items);
     crate::jobs::annotate(&mut items, &rows);
     items
 }
@@ -240,6 +311,7 @@ fn load_with(
 
             Item {
                 background: None,
+                replies: Replies::default(),
                 pinned: pins.contains(&row.file),
                 alias: aliases
                     .get(&row.source.qualified(&row.id))
@@ -677,6 +749,7 @@ mod tests {
             name: "hi".into(),
             alias: None,
             pinned: false,
+            replies: Replies::default(),
             project: project.into(),
             hay: String::new(),
             detail: None,

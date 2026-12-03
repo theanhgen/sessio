@@ -70,6 +70,7 @@ pulled paths aren't evidence of local repository membership.
   "running": { "pid": 1272, "tty": "ttys011", "status": "busy", "waiting_for": null },
   "archived": false,
   "pinned": false,
+  "new_reply": false,
   "first_prompt": "Compare the samples",
   "transcript": "/home/example/.claude/projects/-work-sample/aaaa1111-0000-4000-8000-000000000001.jsonl"
 }
@@ -85,6 +86,9 @@ pulled paths aren't evidence of local repository membership.
   early title or the first prompt. `show` also sees renames between the two reads.
 - `alias`: a private sessio label, or `null`. The dashboard displays it first; JSON `title`
   stays native. Either name can be searched and aliases can repeat. Use `ref` for actions.
+- `new_reply`: the local transcript has new assistant text since the human last saw its
+  dashboard preview (`✦`). `false` can also mean never previewed or a pulled copy. Reading
+  `show` or `tail` does not clear it. It is not a completion, waiting or running signal.
 - `open_reason`: `your prompt got no reply`, `recap says your move`, `Claude asked / proposed next`
   (only for 3 days), `uncommitted changes` (the folder has git changes), or `null`.
 - `running` is `null` unless a `claude` process has the session open. Its `status` is `idle`,

@@ -223,8 +223,8 @@ fn human_prompt(o: &Value) -> Option<String> {
 }
 
 /// The main agent's visible answer: skips tool-call-only turns and sub-agent messages.
-fn assistant_reply(o: &Value) -> Option<String> {
-    if str_at(o, &["type"]) != Some("assistant.message") {
+pub(crate) fn assistant_reply(o: &Value) -> Option<String> {
+    if str_at(o, &["type"]) != Some("assistant.message") || !o["agentId"].is_null() {
         return None;
     }
     let data = o.get("data")?;
@@ -390,12 +390,18 @@ pub fn detail(events: &Path) -> Detail {
     };
     let mut reader = BufReader::with_capacity(256 * 1024, file);
     let mut buf = Vec::with_capacity(8192);
+    let mut end = 0;
     loop {
         buf.clear();
         match reader.read_until(b'\n', &mut buf) {
-            Ok(0) | Err(_) => break,
+            Ok(0) => {
+                d.read_through.get_or_insert(0);
+                break;
+            }
+            Err(_) => break,
             Ok(_) => {}
         }
+        end += buf.len() as u64;
         let line = line_str(&buf);
         let parse = || serde_json::from_str::<Value>(&line).ok();
         if is(&line, "user.message") {
@@ -410,10 +416,11 @@ pub fn detail(events: &Path) -> Detail {
                     d.last_ts = ts(&o);
                 }
             }
-        } else if is(&line, "assistant.message") {
+        } else if line.contains("\"assistant.message\"") {
             if let Some(o) = parse() {
                 if let Some(text) = assistant_reply(&o) {
                     d.reply = Some(text);
+                    d.read_through = Some(end);
                     d.reply_ts = ts(&o);
                 }
             }

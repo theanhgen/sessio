@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `✦` marks a new assistant reply since you last previewed a local session, even across dashboard
+  restarts. Session JSON rows add `new_reply`; CLI reads report it without marking anything seen.
 - `sessions pin <ref>` bookmarks a local session without starting it. `ls --pinned` and the
   dashboard's `★ pinned` collection find it past the newest 300 sessions. Archive hides a
   bookmark; only `unpin` removes it. Session JSON rows add `pinned`.

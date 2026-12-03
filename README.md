@@ -137,7 +137,7 @@ Missing sources are skipped. All three share the same 300-session browse cap; th
 | Key | Action |
 |---|---|
 | `↑` / `↓` | switch project or collection, including `★ pinned` for bookmarks and `⚙ helpers` for Codex companion and exec runs. To list a repo across worktrees, use `sessions ls --repo` |
-| `←` / `→` | move between session tabs (`→` reveals more) |
+| `←` / `→` | move between session tabs (`→` reveals more); `✦` means a new reply since you last previewed that session |
 | type | filter the newest 300 plus pins by alias, title, project, first prompt, branch, cwd, source or exact ref, within the selected tab |
 | `^w` / `⌥⌫` | delete the last word of the query |
 | `^u` / `⌘⌫` | clear the whole query |
@@ -207,6 +207,12 @@ sessions digest --host lansium     # what happened over there; `sessions --host 
   (`ls --pinned --archived` shows hidden pins). If a transcript goes missing, `ls --pinned`
   reports its ref on stderr; `unpin` accepts that full ref. Pins do not preserve transcripts,
   start agents or apply to pulled copies. Session JSON rows include a `pinned` boolean.
+- **New replies.** After the dashboard first shows a session's reply (or `no reply yet`),
+  `✦` marks assistant text added while you were looking elsewhere. Viewing the reply in the
+  preview clears it. Prompts, tool activity and renames don't count. The mark survives a
+  restart; it says nothing about whether work is finished or what you read in another terminal.
+  `ls`, `find` and `show` report `new_reply` in JSON without clearing it. Pulled copies and
+  sessions you haven't previewed have no mark.
 - **`tail`** reads a transcript once, whether the session is saved, running or a pulled copy.
   It shows who spoke and when: your prompts, assistant text and tool names, not tool arguments
   or results. Consecutive calls count as one entry (`bash ×3 · rg · read_bash`), with the

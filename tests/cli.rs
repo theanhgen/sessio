@@ -330,6 +330,116 @@ fn codex_message(role: &str, block: &str, text: &str) -> Value {
 }
 
 #[test]
+fn new_reply_uses_the_displayed_record_not_file_age_or_cli_reads() {
+    use std::io::Write;
+    let f = Fixture::new("new-reply");
+    // Same native id across all sources. All three have been previewed, only Claude
+    // had a reply at the time. No timestamp (or even distinct reply text) is needed.
+    let claude = PathBuf::from(
+        f.json(&["show", A, "--json"])["transcript"]
+            .as_str()
+            .unwrap(),
+    );
+    f.copilot(
+        A,
+        "",
+        0,
+        &[cp_event("user.message", json!({"content":"sample"}), "")],
+    );
+    let cp = f
+        .root
+        .join("copilot/session-state")
+        .join(A)
+        .join("events.jsonl");
+    let cx = rollout(
+        &f,
+        "03",
+        A,
+        &[codex_message("user", "input_text", "sample")],
+    );
+    let sources = [
+        (sessio::discover::Source::Claude, &claude),
+        (sessio::discover::Source::Copilot, &cp),
+        (sessio::discover::Source::Codex, &cx),
+    ];
+    let state = f.root.join("claude/.sessio/seen.json");
+    assert!(!state.exists(), "show does not establish a baseline");
+    let mut seen = sessio::store::Seen::new();
+    for (source, path) in sources {
+        let cursor = sessio::model::read_detail(source, path)
+            .read_through
+            .unwrap();
+        seen.entry(source.qualified(A))
+            .or_default()
+            .insert(path.clone(), cursor);
+    }
+    let snapshot = serde_json::to_string(&seen).unwrap();
+    fs::create_dir_all(state.parent().unwrap()).unwrap();
+    fs::write(&state, &snapshot).unwrap();
+    let append = |path: &Path, event: Value| {
+        writeln!(
+            fs::OpenOptions::new().append(true).open(path).unwrap(),
+            "{event}"
+        )
+        .unwrap();
+    };
+    append(
+        &claude,
+        json!({"type":"custom-title","customTitle":"renamed"}),
+    );
+    append(
+        &cp,
+        json!({"type":"assistant.message","agentId":"child","data":{"content":"helper"}}),
+    );
+    append(
+        &cx,
+        json!({"type":"response_item","payload":{"type":"function_call","name":"read"}}),
+    );
+    let new_refs = || {
+        f.json(&["ls", "--json"])
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| r["new_reply"] == true)
+            .map(|r| r["ref"].as_str().unwrap().to_owned())
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    assert!(new_refs().is_empty());
+    append(
+        &claude,
+        assistant("Done. The needle-in-body word is only here.", ""),
+    );
+    append(
+        &claude,
+        json!({"type":"user","message":{"content":[{"type":"tool_result","content":"x".repeat(90_000)}]}}),
+    );
+    assert_eq!(new_refs(), [format!("claude:{A}")].into());
+    append(
+        &cp,
+        cp_event("assistant.message", json!({"content":"reply"}), ""),
+    );
+    append(&cx, codex_message("assistant", "output_text", "reply"));
+    assert_eq!(new_refs(), sources.map(|(s, _)| s.qualified(A)).into());
+    assert_eq!(
+        f.json(&["show", &format!("copilot:{A}"), "--json"])["new_reply"],
+        true
+    );
+    assert_eq!(
+        fs::read_to_string(&state).unwrap(),
+        snapshot,
+        "no CLI read clears the mark"
+    );
+
+    let host = f.root.join("claude/.sessio/hosts/sample/projects/folder");
+    fs::create_dir_all(&host).unwrap();
+    fs::copy(&claude, host.join(format!("{A}.jsonl"))).unwrap();
+    assert_eq!(
+        f.json(&["show", A, "--host", "sample", "--json"])["new_reply"],
+        false
+    );
+}
+
+#[test]
 fn tail_limits_visible_entries_in_file_order_and_labels_unknown_times() {
     let f = Fixture::new("tail-claude");
     let dir = f.work("alpha");

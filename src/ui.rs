@@ -76,10 +76,24 @@ const MARKERS: usize = 12;
 /// preview can bottom-anchor on whole entries rather than run out of them.
 const FOLLOW_ENTRIES: usize = 40;
 
+type DetailStamp = (PathBuf, i64, u64);
+
+fn detail_stamp(it: &Item) -> DetailStamp {
+    (it.file.clone(), it.mtime, it.size)
+}
+
 enum Msg {
     Items(Vec<Item>, crate::live::LiveMap),
-    Detail { key: String, mtime: i64, detail: Box<Detail> },
-    Search { gen: u64, query: String, files: Result<HashSet<PathBuf>, String> },
+    Detail {
+        key: String,
+        stamp: DetailStamp,
+        detail: Box<Detail>,
+    },
+    Search {
+        gen: u64,
+        query: String,
+        files: Result<HashSet<PathBuf>, String>,
+    },
     /// A headless reply came back (or failed). `key` identifies the file and `reference` the session,
     /// `title` is how it was named when it was sent (the feedback names it even if you have moved
     /// on, or the list has refreshed), `body` is what was sent, kept if it failed.
@@ -169,7 +183,7 @@ struct App {
     /// started under and is dropped unless it still matches, so a slow search can never overwrite
     /// a query typed after it.
     search_gen: u64,
-    details: HashMap<String, (i64, Detail)>,
+    details: HashMap<String, (DetailStamp, Detail)>,
     detail_inflight: HashSet<String>,
     /// Sessions with a `claude` process attached right now, by session id.
     live: crate::live::LiveMap,
@@ -200,10 +214,32 @@ struct App {
     reply_top: Option<(String, usize)>,
     /// The reply's window in the frame last drawn, when the reply is taller than it.
     reply_view: Option<ReplyView>,
+    /// Full-read snapshot whose reply (or confirmed absence) was visible in the last frame.
+    displayed: Option<(usize, u64)>,
     tx: Sender<Msg>,
 }
 
 impl App {
+    fn acknowledge_displayed(
+        &mut self,
+        save: impl FnOnce(&str, &std::path::Path, u64) -> io::Result<()>,
+    ) {
+        let Some((i, through)) = self.displayed.take() else {
+            return;
+        };
+        let it = &mut self.items[i];
+        if discover::host().is_some() || it.replies.seen.is_some_and(|old| through <= old) {
+            return;
+        }
+        it.replies.seen = Some(through);
+        if let Err(e) = save(&it.reference(), &it.file, through) {
+            self.say(
+                Tone::Warning,
+                format!("could not save last-seen reply: {e}"),
+            );
+        }
+    }
+
     /// Say something back about the key just pressed, and keep saying it long enough to be read.
     /// `tone` picks its colour and, for an error, its `✗`: see `theme::Tone`.
     fn say(&mut self, tone: Tone, msg: String) {
@@ -454,14 +490,13 @@ impl App {
     /// Lazily full-read the highlighted session for its preview.
     fn ensure_detail(&mut self) {
         let Some(i) = self.selected() else { return };
-        let (key, mtime, file, source) = (
+        let (key, stamp, source) = (
             self.items[i].key.clone(),
-            self.items[i].mtime,
-            self.items[i].file.clone(),
+            detail_stamp(&self.items[i]),
             self.items[i].source,
         );
         if let Some((m, d)) = self.details.get(&key) {
-            if *m == mtime {
+            if *m == stamp {
                 let d = d.clone();
                 apply_detail(&mut self.items[i], d);
                 return;
@@ -477,12 +512,16 @@ impl App {
         {
             let tx = self.tx.clone();
             std::thread::spawn(move || {
-                let d = model::read_detail(source, &file);
-                let _ = tx.send(Msg::Detail { key, mtime, detail: Box::new(d) });
+                let d = model::read_detail(source, &stamp.0);
+                let _ = tx.send(Msg::Detail {
+                    key,
+                    stamp,
+                    detail: Box::new(d),
+                });
             });
         }
         #[cfg(target_arch = "wasm32")]
-        let _ = (key, mtime, file, source);
+        let _ = (key, stamp, source);
     }
 
     /// Every edit to the query invalidates the content search and the scroll position.
@@ -963,6 +1002,7 @@ pub fn run() -> io::Result<()> {
         issue_cur: 0,
         reply_top: None,
         reply_view: None,
+        displayed: None,
         tx: tx.clone(),
     };
 
@@ -1012,6 +1052,7 @@ fn event_loop(
         // The warning and the consent it asks for run out together.
         app.expire_flash(Instant::now());
         term.draw(|f| draw(f, app))?;
+        app.acknowledge_displayed(crate::store::mark_seen);
 
         // Live refresh: rescan every 2s on a worker so input never stalls behind the scan.
         if !refreshing && last_refresh.elapsed() >= REFRESH {
@@ -1064,13 +1105,16 @@ fn event_loop(
                         f.entries = Some(entries);
                     }
                 }
-                Msg::Detail { key, mtime, detail } => {
+                Msg::Detail { key, stamp, detail } => {
                     app.detail_inflight.remove(&key);
-                    app.details.insert(key.clone(), (mtime, (*detail).clone()));
-                    if let Some(it) = app.items.iter_mut().find(|i| i.key == key && i.mtime == mtime)
+                    if let Some(it) = app
+                        .items
+                        .iter_mut()
+                        .find(|i| i.key == key && detail_stamp(i) == stamp)
                     {
-                        apply_detail(it, *detail);
+                        apply_detail(it, (*detail).clone());
                     }
+                    app.details.insert(key, (stamp, *detail));
                 }
                 Msg::Search { gen, query, files } => {
                     // A newer query or `^f` supersedes this one: it is dropped, not shown.
@@ -1144,12 +1188,17 @@ fn absorb_items(app: &mut App, new_items: Vec<Item>) {
     // live session is written to every few seconds, and blanking it to `reading transcript…` on
     // each write would throw whoever is reading its reply back to the top.
     for it in &mut app.items {
-        if let Some((mtime, d)) = app.details.get(&it.key) {
-            if it.tail_named && *mtime != it.mtime {
+        if let Some((stamp, cached)) = app.details.get(&it.key).filter(|(s, _)| s.0 == it.file) {
+            let mut d = cached.clone();
+            let stale = *stamp != detail_stamp(it);
+            if stale {
+                d.read_through = None;
+            }
+            if it.tail_named && stale {
                 // Keep the preview, but not its title: the fresh list may have seen a rename.
-                it.detail = Some(d.clone());
+                it.detail = Some(d);
             } else {
-                apply_detail(it, d.clone());
+                apply_detail(it, d);
             }
         }
     }
@@ -1809,6 +1858,7 @@ fn draw(f: &mut ratatui::Frame, app: &mut App) {
 /// built without a `Frame` — the tests render it directly, and so does the wasm build, which has
 /// a browser instead of a terminal but the same dashboard to draw.
 fn frame_lines(app: &mut App, cols: usize, rows: usize) -> Vec<Line<'static>> {
+    app.displayed = None;
     if app.help {
         return help_lines(cols, rows);
     }
@@ -1844,7 +1894,11 @@ fn frame_lines(app: &mut App, cols: usize, rows: usize) -> Vec<Line<'static>> {
         (issues_list(app, cols, preview_box), None)
     } else {
         match sel {
-            Some(i) => preview(app, &app.items[i], cols, preview_box),
+            Some(i) => {
+                let (lines, window, through) = preview(app, &app.items[i], cols, preview_box);
+                app.displayed = through.map(|n| (i, n));
+                (lines, window)
+            }
             // Nothing to preview: the space says how to get something back instead.
             None => (
                 empty_state(app, &state)
@@ -2522,6 +2576,9 @@ fn tab_marks(app: &App, it: &Item, sel: Option<Style>) -> Vec<Span<'static>> {
     if it.open {
         spans.push(Span::styled("▶", on(theme::attention())));
     }
+    if it.replies.new_reply() {
+        spans.push(Span::styled("✦", on(theme::attention())));
+    }
     // A reply on its way stays marked on its tab until it lands, wherever you are looking.
     if app.sending.contains_key(&it.reference()) {
         spans.push(Span::styled(SENDING_MARK, on(Tone::Pending.style())));
@@ -2689,7 +2746,7 @@ fn preview(
     it: &Item,
     width: usize,
     rows: usize,
-) -> (Vec<Line<'static>>, Option<ReplyView>) {
+) -> (Vec<Line<'static>>, Option<ReplyView>, Option<u64>) {
     let w = width.max(1);
     let labels = labels_for(w);
     let prose = measure(w, labels);
@@ -2945,7 +3002,22 @@ fn preview(
             view = Some(ReplyView { key: it.key.clone(), top, shown, total });
         }
     }
-    (lines, view)
+    // A clipped-off reply, a bounded rollout preview and a still-loading transcript aren't
+    // evidence that the full-read snapshot was displayed. An old cached detail carries its
+    // own cursor; it can never acknowledge bytes from the newer refresh.
+    let above = usize::from(
+        labels == Labels::Inline
+            && detail.is_some_and(|d| {
+                d.reply
+                    .as_deref()
+                    .is_some_and(|r| view.as_ref().is_some_and(|v| v.top > 0) || !opens_on_prose(r))
+            }),
+    );
+    let through = detail
+        .filter(|_| left > above)
+        .and_then(|d| d.read_through)
+        .filter(|&n| n <= it.size);
+    (lines, view, through)
 }
 
 /// The facts under the title in two columns where the width allows: the state and the file's
@@ -3564,7 +3636,7 @@ fn help_lines(cols: usize, rows: usize) -> Vec<Line<'static>> {
             Span::styled("●", theme::running()),
             Span::raw(" "),
             Span::styled("○", theme::recent()),
-            Span::raw("        written in the last 5 min / 24 h; not proof of running"),
+            Span::raw("        written in last 5 min / 24 h · ✦ new reply since preview"),
         ]),
         group("unfinished", Span::styled("▶", theme::attention()), "your prompt got no reply · its recap says your move ·"),
         group("", Span::raw(""), "Claude asked or proposed next (for 3 days) · uncommitted"),
@@ -4144,6 +4216,7 @@ mod tests {
             name: format!("session {n} in {project}"),
             alias: None,
             pinned: false,
+            replies: Default::default(),
             project: project.into(),
             hay: format!("session {n} in {project} {project}"),
             detail: None,
@@ -4185,6 +4258,7 @@ mod tests {
             issue_cur: 0,
             reply_top: None,
             reply_view: None,
+            displayed: None,
             tx,
         }
     }
@@ -5770,6 +5844,37 @@ mod tests {
         (1..=n).map(|i| format!("row {i} of the reply")).collect::<Vec<_>>().join("\n")
     }
 
+    #[test]
+    fn only_a_displayed_reply_acknowledges_its_own_snapshot() {
+        let mut app = reading("Sample answer.");
+        app.items[0].size = 100;
+        app.items[0].replies = model::Replies {
+            seen: Some(12),
+            reply_end: 80,
+        };
+        app.items[0].detail.as_mut().unwrap().read_through = Some(80);
+        for (help, issues, cols) in [(true, false, 100), (false, true, 100), (false, false, 49)] {
+            app.help = help;
+            app.issues = issues;
+            frame_lines(&mut app, cols, 24);
+            app.acknowledge_displayed(|_, _, _| panic!("the reply is hidden"));
+        }
+        let current = app.items[0].detail.take().unwrap();
+        frame_lines(&mut app, 100, 24);
+        app.acknowledge_displayed(|_, _, _| panic!("not loaded yet"));
+        assert!(app.items[0].replies.new_reply());
+        app.items[0].detail = Some(current);
+        let reference = app.items[0].reference();
+        frame_lines(&mut app, 100, 24);
+        app.acknowledge_displayed(|r, _, pos| {
+            assert_eq!((r, pos), (reference.as_str(), 80));
+            Ok(())
+        });
+        assert!(!app.items[0].replies.new_reply());
+        frame_lines(&mut app, 100, 24);
+        app.acknowledge_displayed(|_, _, _| panic!("unchanged frame must not write"));
+    }
+
     /// The body width the preview gets at `cols`.
     fn body_width(app: &App, cols: u16) -> usize {
         cols as usize - sidebar(app, cols as usize) - SIDE_GAP
@@ -5884,7 +5989,8 @@ mod tests {
         let mut app = reading(&numbered(88));
         let key = app.items[0].key.clone();
         let detail = app.items[0].detail.clone().unwrap();
-        app.details.insert(key.clone(), (app.items[0].mtime, detail));
+        app.details
+            .insert(key.clone(), (detail_stamp(&app.items[0]), detail));
         let _ = frame_lines(&mut app, 80, 24);
         app.scroll_reply(true);
         app.scroll_reply(true);
@@ -5913,7 +6019,8 @@ mod tests {
             let it = &app.items[0];
             let mut detail = it.detail.clone().unwrap();
             detail.custom = Some("Index review".into());
-            app.details.insert(it.key.clone(), (it.mtime, detail));
+            app.details
+                .insert(it.key.clone(), (detail_stamp(it), detail));
 
             let mut fresh = it.clone();
             fresh.mtime += 1_000;
@@ -6465,6 +6572,7 @@ pub mod demo {
             name: f.name.into(),
             alias: None,
             pinned: false,
+            replies: Default::default(),
             project: f.project.into(),
             hay: format!("{} {} {}", f.name, f.project, f.first).to_lowercase(),
             detail: Some(Detail {
@@ -6656,6 +6764,11 @@ pub mod demo {
             .map(|(n, f)| item(n, f))
             .collect();
         items[4].pinned = true;
+        items[1].replies = model::Replies {
+            seen: Some(12),
+            reply_end: 44,
+        };
+        items[1].detail.as_mut().unwrap().read_through = Some(44);
 
         // One session stopped on you, one busy: the `◆ waiting` tab and `◉` come from these.
         let mut live = crate::live::LiveMap::new();
@@ -6715,6 +6828,7 @@ pub mod demo {
             issue_cur: 0,
             reply_top: None,
             reply_view: None,
+            displayed: None,
             tx,
         };
         app.tabs = app.tabs_now();
@@ -6799,6 +6913,7 @@ pub mod demo {
                 }
                 out.push('\n');
             }
+            app.acknowledge_displayed(|_, _, _| Ok(())); // page memory only
             out
         })
     }

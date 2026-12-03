@@ -137,6 +137,7 @@ glyphs are pairwise distinct.
 | `▶` | unfinished | tab mark, preview `▶ unfinished · <reason>` | the reason (`open_reason`): `your prompt got no reply`, `recap says your move`, `Claude asked / proposed next` (only for 3 days), `uncommitted changes` (git WIP, on the folder's newest session) | attention |
 | `⏸` | open | tab `⏸ open` | the collection of unfinished sessions | dim / selection |
 | `★` | pinned | tab `★ pinned` | sessions explicitly bookmarked on this machine, including older sessions and helpers | dim / selection |
+| `✦` | new reply | session tab, CLI list | assistant text appended since this session's local dashboard preview | attention |
 | `🗄` | archived | tab `🗄️ archived` (with U+FE0F: terminals draw `🗄` two cells wide, and only that form measures as two), preview line | hidden locally by `^a`; comes back when written to again | dim |
 | `⌂` | everything | tab `⌂ everything` | ordinary, non-archived sessions; an exact identity or full-text hit can also reveal a helper | dim / selection |
 | `⚙` | helpers | tab `⚙ helpers` | non-archived Claude Code companion and `codex exec` runs | dim / selection |
@@ -149,6 +150,15 @@ glyphs are pairwise distinct.
 | `⚑` | issues | preview line, `^g` list | open GitHub issues for the folder's repo | attention / dim |
 
 The waiting dot outranks running, which outranks recency: a session shows one dot, the most urgent.
+
+**New reply** is independent of that dot and `open_reason`. A normal preview that shows the
+reply or `no reply yet` establishes the baseline; never-previewed sessions stay quiet. Help,
+the issues list, follow mode, a clipped-off reply, a pending detail read and CLI reads do not
+acknowledge it. `seen.json` in sessio's private store holds the full local ref, transcript
+path and displayed byte position, not message text. Only appended main-assistant text counts;
+a tool result, rename or prompt is not a reply. Refresh resumes the scan at complete JSONL
+records, so trailing tool output cannot hide an unread answer. Pulled copies neither inherit
+nor write these positions.
 
 ### State summary
 
@@ -183,7 +193,7 @@ is run to observe a job; `SESSIO_AGENTS=0` disables this read.
 ### Help overlay
 
 `?` shows the keys, then the status legend grouped by what each mark is evidence of: **process**
-(`◆ waiting`, `◉ running`, including job reports; `stale` for processes), **transcript** (`●` `○`, age only), **unfinished** (`▶`
+(`◆ waiting`, `◉ running`, including job reports; `stale` for processes), **transcript** (`●` `○` for age, `✦` for a new reply since preview), **unfinished** (`▶`
 and its four reasons) and **agent** (`copilot`, `codex`). It fits 80x24; a shorter window ends on
 `… a taller window shows the rest`. The `↵` line says what happens on a running session under
 Ghostty (switch to its terminal by tty) and elsewhere (say its pid · tty); it must not promise to
@@ -196,7 +206,7 @@ Verified against `handle_key` and `compose_key` in `src/ui.rs`.
 | Key | Action |
 |---|---|
 | `↑` `↓` | previous / next project or collection, including `★ pinned` and `⚙ helpers` (in the `^g` list: previous / next issue) |
-| `←` `→` | previous / next session tab |
+| `←` `→` | previous / next session tab; viewing its reply clears `✦` |
 | type | filter by alias, native title, project, first prompt, branch, cwd, source or exact ref (literal first, fuzzy fallback) |
 | `⌫` | delete a character of the query |
 | `^w`, `⌥⌫` | delete the last word of the query |

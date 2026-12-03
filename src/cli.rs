@@ -128,6 +128,7 @@ A <ref> is claude:<id>, copilot:<id> or codex:<id>. A unique id or prefix also w
 ls prints a safe abbreviation; JSON rows give the full ref. For a pulled row,
 pass its --host separately.
 Marks: ◆ waiting on you · ◉ running · ▶ unfinished
+       ✦ new reply since the local dashboard preview; CLI reads leave it marked.
 Fresh background jobs join their Claude transcripts (SESSIO_AGENTS=0 disables).
 Blocked jobs show why; background sessions open with `claude agents`, not resume/reply/kill.
 
@@ -419,6 +420,7 @@ impl World {
             extra.extend(files.iter().cloned());
         }
         let mut items = model::load_settled(&catalog.rows, &extra, &store::local_aliases(), &files);
+        model::annotate_replies(&mut items);
         if list_pins {
             let found: store::Pins = items
                 .iter()
@@ -725,11 +727,12 @@ fn rows_text<'a>(
     for (&i, label) in idx.iter().zip(&labels) {
         let it = &w.items[i];
         let line = format!(
-            "{} {}  {:>3}  {}  {}{}",
+            "{} {}  {:>3}  {}  {}{}{}",
             mark(w, it),
             w.catalog.short(it),
             ui::ago(it.mtime),
             pad(label, pw),
+            if it.replies.new_reply() { "✦ " } else { "" },
             if it.is_helper() { "[helper] " } else { "" },
             one_line(it.display_name())
         );
@@ -826,6 +829,9 @@ fn show(o: &Opts) -> Result<(), Fail> {
     }
     if it.pinned {
         field("pinned", "yes");
+    }
+    if it.replies.new_reply() {
+        field("new reply", "✦ since your dashboard preview");
     }
     if let Some(t) = &d.tokens {
         field("tokens", &ui::tokens_fmt(t));
@@ -1670,6 +1676,7 @@ struct SessionJson<'a> {
     archived: bool,
     pinned: bool,
     first_prompt: Option<&'a str>,
+    new_reply: bool,
     transcript: String,
 }
 
@@ -1715,6 +1722,7 @@ fn session_json<'a>(w: &'a World, it: &'a Item, title: &'a str) -> SessionJson<'
         }),
         archived: w.archived(it),
         pinned: it.pinned,
+        new_reply: it.replies.new_reply(),
         first_prompt: it.first.as_deref(),
         transcript: it.file.display().to_string(),
     }

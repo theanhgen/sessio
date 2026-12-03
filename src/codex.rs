@@ -195,15 +195,18 @@ pub(crate) fn tail_entry(o: &Value) -> Option<(Who, String)> {
     None
 }
 
-fn events(reader: impl BufRead, mut visit: impl FnMut(&Value) -> bool) {
+fn events(reader: impl BufRead, mut visit: impl FnMut(&Value, u64) -> bool) -> bool {
     let mut reader = reader;
     let mut line = Vec::new();
+    let mut end = 0;
     loop {
         line.clear();
         match reader.read_until(b'\n', &mut line) {
-            Ok(0) | Err(_) => break,
+            Ok(0) => return true,
+            Err(_) => return false,
             _ => {}
         }
+        end += line.len() as u64;
         let text = crate::parse::line_str(&line);
         if !(text.contains("\"session_meta\"")
             || text.contains("\"message\"")
@@ -212,8 +215,8 @@ fn events(reader: impl BufRead, mut visit: impl FnMut(&Value) -> bool) {
             continue;
         }
         if let Ok(o) = serde_json::from_slice(&line) {
-            if !visit(&o) {
-                break;
+            if !visit(&o, end) {
+                return false;
             }
         }
     }
@@ -222,7 +225,7 @@ fn events(reader: impl BufRead, mut visit: impl FnMut(&Value) -> bool) {
 pub fn head(file: &Path) -> Head {
     let mut h = Head::default();
     if let Ok(f) = File::open(file) {
-        events(BufReader::new(f), |o| {
+        events(BufReader::new(f), |o, _| {
             if o["type"] == "session_meta" {
                 let p = &o["payload"];
                 h.cwd = p["cwd"]
@@ -248,7 +251,7 @@ pub fn head(file: &Path) -> Head {
 
 fn read_messages(reader: impl BufRead) -> Detail {
     let mut d = Detail::default();
-    events(reader, |o| {
+    let complete = events(reader, |o, end| {
         let ts = || o["timestamp"].as_str().map(str::to_owned);
         if let Some((role, text)) = visible(o) {
             if role == "user" {
@@ -262,6 +265,7 @@ fn read_messages(reader: impl BufRead) -> Detail {
             } else {
                 d.reply = Some(text);
                 d.reply_ts = ts();
+                d.read_through = Some(end);
             }
         } else if o["type"] == "event_msg" && o["payload"]["type"] == "token_count" {
             let u = &o["payload"]["info"]["total_token_usage"];
@@ -280,6 +284,9 @@ fn read_messages(reader: impl BufRead) -> Detail {
         }
         true
     });
+    if complete {
+        d.read_through.get_or_insert(0);
+    }
     d
 }
 

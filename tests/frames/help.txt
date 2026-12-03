@@ -37,7 +37,7 @@ type   newest 300 + pins: alias/title/project/prompt/branch/cwd/source/exact ref
 process    ◆ waiting  question or permission prompt; background: see the reason
            ◉ running  attached claude or background job (↵: claude agents)
            stale      running but idle for over 48h; ^k can end it
-transcript ● ○        written in the last 5 min / 24 h; not proof of running
+transcript ● ○        written in last 5 min / 24 h · ✦ new reply since preview
 unfinished ▶          your prompt got no reply · its recap says your move ·
                       Claude asked or proposed next (for 3 days) · uncommitted
                       changes in its folder (git WIP, newest session there)
@@ -62,7 +62,7 @@ type   newest 300 + pins: alias/title/project/prompt/branch/cwd/source/exact ref
 process    ◆ waiting  question or permission prompt; background: see the reason
            ◉ running  attached claude or background job (↵: claude agents)
            stale      running but idle for over 48h; ^k can end it
-transcript ● ○        written in the last 5 min / 24 h; not proof of running
+transcript ● ○        written in last 5 min / 24 h · ✦ new reply since preview
 unfinished ▶          your prompt got no reply · its recap says your move ·
                       Claude asked or proposed next (for 3 days) · uncommitted
                       changes in its folder (git WIP, newest session there)
@@ -87,7 +87,7 @@ type   newest 300 + pins: alias/title/project/prompt/branch/cwd/source/exact ref
 process    ◆ waiting  question or permission prompt; background: see the reason
            ◉ running  attached claude or background job (↵: claude agents)
            stale      running but idle for over 48h; ^k can end it
-transcript ● ○        written in the last 5 min / 24 h; not proof of running
+transcript ● ○        written in last 5 min / 24 h · ✦ new reply since preview
 unfinished ▶          your prompt got no reply · its recap says your move ·
                       Claude asked or proposed next (for 3 days) · uncommitted
                       changes in its folder (git WIP, newest session there)
