@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Codex runs launched by Claude Code now have their own `⚙ helpers` collection. `ls` and
+  `find` omit them by default; `--helpers` includes them alongside ordinary sessions.
+  `--source codex`, an exact id/ref and full-text search also include matching helpers.
+  Their JSON rows add `"helper": true`; `show`, `tail` and `resume` still take the same ref.
 - Claude background jobs now show their state on matching transcripts. A blocked job joins
   `◆ waiting` with its question; `↵` points to `claude agents` instead of starting another
   worker. Reports older than seven days or superseded by a transcript write are ignored.

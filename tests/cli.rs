@@ -654,7 +654,8 @@ fn codex_rollouts_list_once_and_show_visible_messages_and_latest_usage() {
     fs::write(f.root.join("codex/session_index.jsonl"), format!(
         "{{\"id\":\"{D}\",\"thread_name\":\"Old name\"}}\ninvalid\n{{\"id\":\"{D}\",\"thread_name\":\"Sample review\"}}\n"
     )).unwrap();
-    let rows = f.json(&["ls", "--json"]);
+    assert!(!f.ids(&["ls", "--json"]).contains(&D.to_string()));
+    let rows = f.json(&["ls", "--helpers", "--json"]);
     let hits: Vec<_> = rows
         .as_array()
         .unwrap()
@@ -665,6 +666,7 @@ fn codex_rollouts_list_once_and_show_visible_messages_and_latest_usage() {
     let row = hits[0];
     assert_eq!(row["ref"], format!("codex:{D}"));
     assert_eq!(row["via"], "claude");
+    assert_eq!(row["helper"], true);
     assert_eq!(row["title"], "Sample review");
     assert_eq!(row["first_prompt"], "Compare samples");
     assert_eq!(row["project"], "alpha");
@@ -683,11 +685,18 @@ fn codex_rollouts_list_once_and_show_visible_messages_and_latest_usage() {
     assert_eq!(tail.last.as_deref(), shown["last_prompt"].as_str());
     assert_eq!(tail.reply.as_deref(), shown["last_reply"].as_str());
     assert_eq!(json!(tail.tokens), shown["tokens"]);
-    assert_eq!(f.ids(&["find", "Sample review", "--json"]), [D]);
+    assert!(f.ids(&["find", "Sample review", "--json"]).is_empty());
+    assert_eq!(
+        f.ids(&["find", "Sample review", "--helpers", "--json"]),
+        [D]
+    );
     if sessio::search::rg_path().is_some() {
         for needle in ["rollout-only-needle", "tool-only-needle"] {
             assert_eq!(f.ids(&["find", "--text", needle, "--json"]), [D]);
         }
+        assert!(f
+            .ok(&["find", "--text", "rollout-only-needle"])
+            .contains("[helper] Sample review"));
         assert!(f
             .ids(&["find", "--text", "metadata-only-needle", "--json"])
             .is_empty());
@@ -706,6 +715,62 @@ fn codex_rollouts_list_once_and_show_visible_messages_and_latest_usage() {
 }
 
 #[test]
+fn helper_opt_ins_compose_with_source_project_and_archive_without_changing_direct_access() {
+    let f = Fixture::new("helper-scope");
+    let cwd = f.work("companion-only");
+    fs::create_dir(&cwd).unwrap();
+    rollout(
+        &f,
+        "01",
+        D,
+        &[
+            json!({"type":"session_meta","payload":{"id":D,"originator":"Claude Code","cwd":cwd}}),
+            codex_message("user", "input_text", "Compare samples"),
+        ],
+    );
+    let reference = format!("codex:{D}");
+    for opts in [
+        vec!["ls", "--source", "codex"],
+        vec!["find", "samples", "--source=codex"],
+        vec!["find", &reference],
+        vec!["find", D],
+    ] {
+        let mut args = opts;
+        args.push("--json");
+        assert_eq!(f.ids(&args), [D], "{args:?}");
+    }
+    let all = f.ids(&["ls", "--helpers", "--json"]);
+    assert!(all.contains(&D.to_string()) && all.contains(&A.to_string()));
+    assert!(f.ids(&["find", "codex:dddd", "--json"]).is_empty());
+    assert!(f
+        .ids(&["find", D, "--source", "claude", "--json"])
+        .is_empty());
+    let here = f
+        .cmd(&["ls", "--helpers", "--here", "--json"])
+        .current_dir(&cwd)
+        .output()
+        .unwrap();
+    assert!(here.status.success(), "{}", stderr(&here));
+    assert_eq!(
+        serde_json::from_slice::<Value>(&here.stdout).unwrap()[0]["ref"],
+        reference
+    );
+    f.ok(&["archive", &reference]);
+    assert!(f
+        .ids(&["find", &reference, "--helpers", "--json"])
+        .is_empty());
+    assert_eq!(f.ids(&["ls", "--helpers", "--archived", "--json"]), [D]);
+    assert_eq!(f.json(&["show", &reference, "--json"])["helper"], true);
+    assert_eq!(
+        f.json(&["tail", &reference, "--json"])["entries"][0]["text"],
+        "Compare samples"
+    );
+    assert!(f
+        .ok(&["resume", &reference, "--print"])
+        .contains(&format!("codex resume '{D}'")));
+}
+
+#[test]
 fn unrecognized_codex_rollout_stays_in_the_list_without_inventing_a_prompt() {
     let f = Fixture::new("codex-unknown");
     rollout(
@@ -721,6 +786,7 @@ fn unrecognized_codex_rollout_stays_in_the_list_without_inventing_a_prompt() {
     assert_eq!(row["title"], "(unreadable codex session)");
     assert!(row["first_prompt"].is_null() && row["cwd"].is_null() && row["tokens"].is_null());
     assert!(row.get("via").is_none());
+    assert!(row.get("helper").is_none());
     fs::write(
         f.root.join("codex/session_index.jsonl"),
         format!("{{\"id\":\"{D}\",\"thread_name\":\"Sample review\"}}\n"),
@@ -743,7 +809,15 @@ fn codex_text_match_in_an_older_copy_loads_one_thread_beyond_the_browse_cap() {
         ("01", "older-only-needle", ago - Duration::from_secs(1)),
         ("02", "Newest copy", ago),
     ] {
-        let file = rollout(&f, day, D, &[codex_message("user", "input_text", prompt)]);
+        let file = rollout(
+            &f,
+            day,
+            D,
+            &[
+                json!({"type":"session_meta","payload":{"id":D,"originator":"Claude Code"}}),
+                codex_message("user", "input_text", prompt),
+            ],
+        );
         fs::File::options()
             .write(true)
             .open(file)
@@ -756,7 +830,12 @@ fn codex_text_match_in_an_older_copy_loads_one_thread_beyond_the_browse_cap() {
     for n in 0..sessio::discover::CAP {
         fs::write(dir.join(format!("sample-{n}.jsonl")), "").unwrap();
     }
-    assert!(!f.ids(&["ls", "--json", "-n", "0"]).contains(&D.to_string()));
+    assert!(!f
+        .ids(&["ls", "--helpers", "--json", "-n", "0"])
+        .contains(&D.to_string()));
+    for q in [D, &format!("codex:{D}")] {
+        assert_eq!(f.ids(&["find", q, "--json"]), [D]);
+    }
     assert_eq!(
         f.ids(&["find", "--text", "older-only-needle", "--json"]),
         [D]

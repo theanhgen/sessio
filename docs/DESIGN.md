@@ -107,7 +107,8 @@ words of its alias or native title, quoted, at most `TARGET_MAX = 32` columns (`
 - **Archive (`^a`).** `🗄 archived "x" · to restore it: ↑↓ to 🗄
   archived, then ^a`; the preview there says `🗄 archived · hidden from every other tab · ^a
   restores it`; unarchiving says `↩ unarchived "x" · back in its project and ⌂ everything`. A
-  session written to again comes back on its own: `↩ "x" is back from 🗄 archived — written to again`.
+  helper returns to `⚙ helpers` instead. A session written to again comes back on its own:
+  `↩ "x" is back from 🗄 archived — written to again`.
 - **Running sessions (`↵`, `^o`).** Under Ghostty 1.3+ sessio switches to the session's own
   terminal by tty: `↗ switched to "x"'s Ghostty terminal — already running (pid · tty · status)`.
   Otherwise it does not move you anywhere and says so in terms you can act on: `"x" is already
@@ -136,9 +137,10 @@ glyphs are pairwise distinct.
 | `▶` | unfinished | tab mark, preview `▶ unfinished · <reason>` | the reason (`open_reason`): `your prompt got no reply`, `recap says your move`, `Claude asked / proposed next` (only for 3 days), `uncommitted changes` (git WIP, on the folder's newest session) | attention |
 | `⏸` | open | tab `⏸ open` | the collection of unfinished sessions | dim / selection |
 | `🗄` | archived | tab `🗄️ archived` (with U+FE0F: terminals draw `🗄` two cells wide, and only that form measures as two), preview line | hidden locally by `^a`; comes back when written to again | dim |
-| `⌂` | everything | tab `⌂ everything` | all sessions not archived | dim / selection |
+| `⌂` | everything | tab `⌂ everything` | ordinary, non-archived sessions; an exact identity or full-text hit can also reveal a helper | dim / selection |
+| `⚙` | helpers | tab `⚙ helpers` | non-archived Codex runs launched by Claude Code | dim / selection |
 | `copilot` | — | tab and preview tag | written by GitHub Copilot CLI | agent tag |
-| `codex` | — | tab and preview tag | Codex rollout; `codex · via claude` for `session_meta.payload.originator == "Claude Code"` | agent tag |
+| `codex` | — | tab and preview tag | Codex rollout; `codex helper` for `session_meta.payload.originator == "Claude Code"` (the preview adds `· via claude`) | agent tag |
 | `stale` | stale | preview `◉ running · stale · idle Nd · pid · tty`, key bar `^k end-stale` | running but idle for more than 48 hours; `^k` can end it | dim |
 | `◌` | ended / follow paused | follow header | local Claude stopped, or the background job reports a non-running state; keep the last tail | attention |
 | `⏳` | sending | tab mark, preview `⏳ sending "…"`, pending feedback | a `^r` reply is on its way to this session | primary text |
@@ -192,7 +194,7 @@ Verified against `handle_key` and `compose_key` in `src/ui.rs`.
 
 | Key | Action |
 |---|---|
-| `↑` `↓` | previous / next project (in the `^g` list: previous / next issue) |
+| `↑` `↓` | previous / next project or collection, including `⚙ helpers` (in the `^g` list: previous / next issue) |
 | `←` `→` | previous / next session tab |
 | type | filter by alias, native title, project, first prompt, branch, cwd, source or exact ref (literal first, fuzzy fallback) |
 | `⌫` | delete a character of the query |
@@ -274,7 +276,9 @@ Invariants:
 - **Counts**: `24h` and `all`, right-aligned, each at least 3 wide, `·` for zero in the 24h column.
   Dropped whole when the name would get fewer than `COUNT_NAME_MIN = 12` columns.
 - **Panel groups**: a dim `╌` rule sits wherever the kind of tab changes: collections
-  (`⌂ everything`, `⏸ open`, `◆ waiting`), then projects, then `🗄 archived`.
+  (`⌂ everything`, `⏸ open`, `◆ waiting`), then projects, then `⚙ helpers` and `🗄 archived`
+  when nonempty. Helpers contribute to their own `24h` and `all` counts, not a browsing
+  project's or collection's counts. An archived helper counts only in the archive.
 - **Panel scrolling**: centred on the selection (rules included); the label then shows `N/total`.
 - **Session strip**: the focused tab shows its whole title up to `TAB_MAX = 44` columns, others
   their first two words, ending in `…` when words were dropped (the `copilot` tag is not one of
@@ -377,6 +381,10 @@ The bounded tail supplies recent messages and usage before the selected row's fu
 Use the last cumulative `token_count`, not the sum of snapshots: assign cached input to
 `cache_read`, the rest to `input`, and leave `cache_write` zero. Live status is unknown.
 
+**Helper is an origin, not a parent link.** Only `originator == "Claude Code"` marks a
+companion. Never infer ownership from a title, cwd or timestamp. Do not discover child files
+for this collection. The rollout keeps its Codex ref, transcript and resume command.
+
 **Why rollouts only (2026-12-03).** A read-only local check found 54 legacy and 165 paginated
 threads. All 219 had a matching readable rollout with user-role text. All 109 paginated threads
 with an assistant item in SQLite also had assistant text in the rollout; no projected thread
@@ -403,6 +411,11 @@ A dashboard refresh keeps the selected session by key if it still matches.
 `--source` on `ls` and `find` takes one agent (`claude`, `copilot` or `codex`) and intersects
 the other filters. `^f` and `find --text` still search conversations beyond the cap, not
 metadata. With `--source`, `find --text` greps only that agent's transcripts on the selected host.
+`ls` and metadata `find` exclude helpers before ranking or limiting. `--helpers` is additive;
+`--source codex`, an exact ref/id, and full-text hits also admit helpers, still subject to the
+other filters. CLI `find` loads an exact identity from the catalog even outside the browse cap.
+Plain list results mark `[helper]`; JSON keeps `via: "claude"` and adds `helper: true` only on
+helper rows.
 
 | State | Query row | Session strip (empty list) | Advice under it |
 |---|---|---|---|

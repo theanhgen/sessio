@@ -16,6 +16,7 @@ pub const WAITING_TAB: &str = "◆ waiting";
 /// With U+FE0F: terminals draw 🗄 two cells wide, and only the emoji-presentation form measures
 /// as two, so without it every column after the label lands one cell off.
 pub const ARCHIVED_TAB: &str = "🗄\u{fe0f} archived";
+pub const HELPERS_TAB: &str = "⚙ helpers";
 pub const ALL_TAB: &str = "⌂ everything";
 
 /// "Claude asked / proposed next" is a weak signal — most replies offer a next step — so it
@@ -72,6 +73,14 @@ pub struct Item {
 impl Item {
     pub fn reference(&self) -> String {
         self.source.qualified(&self.id)
+    }
+
+    pub fn is_helper(&self) -> bool {
+        self.source == Source::Codex && self.via_claude
+    }
+
+    pub fn matches_identity(&self, query: &str) -> bool {
+        self.id == query || query.split_once(':') == Some((self.source.as_str(), self.id.as_str()))
     }
 
     pub fn live<'a>(&self, processes: &'a crate::live::LiveMap) -> Option<&'a crate::live::Live> {
@@ -307,27 +316,30 @@ pub fn decay(open: bool, reason: Option<OpenReason>, mtime: i64, now: i64) -> bo
     open
 }
 
-/// Tabs are built from live (non-archived) sessions; the archived tab appears only while
-/// something is archived, and always sits last. Port of `tabsFor` at bin/sessio.mjs:451.
+/// Helpers and archived sessions have their own collections and do not create project tabs.
 pub fn tabs_for(items: &[Item], archive: &Archive) -> Vec<String> {
-    let live: Vec<&Item> = items
-        .iter()
-        .filter(|i| !archive.contains(&i.key, i.legacy_archive_id()))
-        .collect();
     let mut tabs = vec![ALL_TAB.to_string()];
-    if live.iter().any(|i| i.open) {
-        tabs.push(OPEN_TAB.to_string());
-    }
     let mut seen = HashSet::new();
-    for i in &live {
-        if seen.insert(i.project.clone()) {
-            tabs.push(i.project.clone());
+    let (mut open, mut helpers, mut archived) = (false, false, false);
+    for it in items {
+        if archive.contains(&it.key, it.legacy_archive_id()) {
+            archived = true;
+        } else if it.is_helper() {
+            helpers = true;
+        } else {
+            open |= it.open;
+            if seen.insert(&it.project) {
+                tabs.push(it.project.clone());
+            }
         }
     }
-    if items
-        .iter()
-        .any(|i| archive.contains(&i.key, i.legacy_archive_id()))
-    {
+    if open {
+        tabs.insert(1, OPEN_TAB.to_string());
+    }
+    if helpers {
+        tabs.push(HELPERS_TAB.to_string());
+    }
+    if archived {
         tabs.push(ARCHIVED_TAB.to_string());
     }
     tabs
@@ -339,16 +351,21 @@ pub fn tabs_for(items: &[Item], archive: &Archive) -> Vec<String> {
 /// `~` itself does that. Without a known `home` only the exact folder is considered. A folder
 /// that has sessions but no visible tab (all archived) opens on everything rather than climbing.
 pub fn tab_for_dir(items: &[Item], tabs: &[String], dir: &Path, home: Option<&Path>) -> Option<usize> {
+    let project = project_for_dir(items, dir, home)?;
+    tabs.iter().position(|tab| tab == project)
+}
+
+/// `--here` uses the recorded cwd even for projects containing only helpers or archived rows.
+pub fn project_for_dir<'a>(items: &'a [Item], dir: &Path, home: Option<&Path>) -> Option<&'a str> {
     for d in dir.ancestors() {
         if d != dir && home.is_none_or(|h| d == h || !d.starts_with(h)) {
             break;
         }
-        let here: Vec<&Item> = items
+        if let Some(it) = items
             .iter()
-            .filter(|it| it.cwd.as_deref().map(Path::new) == Some(d))
-            .collect();
-        if !here.is_empty() {
-            return here.iter().find_map(|it| tabs.iter().position(|t| *t == it.project));
+            .find(|it| it.cwd.as_deref().map(Path::new) == Some(d))
+        {
+            return Some(&it.project);
         }
     }
     None

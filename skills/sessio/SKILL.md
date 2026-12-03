@@ -27,7 +27,8 @@ Always pass `--json` and parse it. `ls` and `find` return at most 20 sessions un
 | `sessions ls --open --json` | unfinished work (see `open_reason`) |
 | `sessions ls --waiting --json` | running sessions blocked on the user right now |
 | `sessions ls --running --json` | sessions with an observed Claude process or a fresh running/blocked background job |
-| `sessions ls --source codex --json` | only Codex rows; `claude` and `copilot` are the other valid sources |
+| `sessions ls --helpers --json` | ordinary sessions plus Codex helper runs launched by Claude Code |
+| `sessions ls --source codex --json` | only Codex rows, helpers included; `claude` and `copilot` are the other valid sources |
 | `sessions find "<words>" --json` | search alias, native title, project, first prompt, branch, cwd or source; a full native id or qualified ref ranks first, then an exact alias |
 | `sessions find --text "<term>" --json` | search the conversation of every transcript (prompts, replies, tool calls and output), older ones too (needs `rg`); the injected skill/tool lists don't match |
 | `sessions show <ref> --json` | one session in full: recap, summary, first and last prompt, last reply |
@@ -37,8 +38,11 @@ Always pass `--json` and parse it. `ls` and `find` return at most 20 sessions un
 | `--host <host>` on `ls`, `find`, `show`, `tail`, `digest` | read that machine's pulled copy instead of this one |
 
 Filters combine: `sessions ls --here --open --json`. `--archived` lists only archived sessions.
-Metadata filters use the newest 300 sessions across all sources. To search older conversation
-text from just one agent, use e.g. `sessions find --text "parser" --source copilot --json`.
+Metadata filters use the newest 300 sessions across all sources, except that CLI `find` also looks
+up a full id/ref beyond the cap. `ls` and metadata `find` omit helpers by default. `--helpers`,
+`--source codex`, an exact id/ref, or `find --text` includes matching helpers; archive and other
+filters still apply. To search older conversation text from just one agent, use e.g.
+`sessions find --text "parser" --source copilot --json`.
 
 `ls` / `find` return an array of:
 
@@ -63,7 +67,8 @@ text from just one agent, use e.g. `sessions find --text "parser" --source copil
 ```
 
 - `source`: `claude`, `copilot` or `codex`. A Copilot `transcript` is its `events.jsonl`; a Codex
-  `transcript` is its rollout. Codex companion rows also have `"via": "claude"`. For both
+  `transcript` is its rollout. Codex companion rows have `"via": "claude"` and `"helper": true`.
+  This identifies the launcher, not a parent session. Use the row's own ref for show, tail or resume. For both
   non-Claude sources `running: null` means *not detected*. Reply, follow and kill are Claude-only.
 - `title`: for Claude, `ls` and `find` prefer the last `/rename` in the final 64 KiB over an
   early title or the first prompt. `show` also sees renames between the two reads.

@@ -30,7 +30,9 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::discover::Source;
 use crate::md::md_lines;
-use crate::model::{self, Item, ACTIVE_MS, ALL_TAB, ARCHIVED_TAB, OPEN_TAB, RECENT_MS, WAITING_TAB};
+use crate::model::{
+    self, Item, ACTIVE_MS, ALL_TAB, ARCHIVED_TAB, HELPERS_TAB, OPEN_TAB, RECENT_MS, WAITING_TAB,
+};
 use crate::parse::{Detail, Entry, Who};
 use crate::safety::sanitize;
 use crate::store::Archive;
@@ -261,6 +263,7 @@ impl App {
         let Some(i) = self.selected() else { return };
         let it = &self.items[i];
         let who = target(it.display_name());
+        let helper = it.is_helper();
         self.follow = None; // the selection is about to move out from under the pin
         self.archive.toggle(&it.key, it.legacy_archive_id());
         let archived = self.archived(it);
@@ -273,6 +276,11 @@ impl App {
                 Tone::Success,
                 format!("{ARCHIVED_TAB} {who} · to restore it: ↑↓ to {ARCHIVED_TAB}, then ^a"),
             );
+        } else if helper {
+            self.say(
+                Tone::Success,
+                format!("↩ unarchived {who} · back in {HELPERS_TAB}"),
+            );
         } else {
             self.say(Tone::Success, format!("↩ unarchived {who} · back in its project and {ALL_TAB}"));
         }
@@ -284,24 +292,33 @@ impl App {
 
     /// Whether `it` belongs under `tab`, before any query. The one definition the list and the
     /// panel's counts share, so a count can never disagree with what the tab shows.
-    fn in_tab(&self, tab: &str, it: &Item) -> bool {
-        if tab == ARCHIVED_TAB {
-            return self.archived(it);
+    fn in_tab(&self, tab: &str, it: &Item, include_helpers: bool) -> bool {
+        if self.archived(it) {
+            return tab == ARCHIVED_TAB;
         }
-        let in_tab = match tab {
+        if tab == HELPERS_TAB {
+            return it.is_helper();
+        }
+        if it.is_helper() && !include_helpers {
+            return false;
+        }
+        match tab {
+            ARCHIVED_TAB => false,
             ALL_TAB => true,
             OPEN_TAB => it.open,
             WAITING_TAB => self.is_waiting(it),
             p => it.project == p,
-        };
-        in_tab && !self.archived(it)
+        }
     }
 
     /// Sessions under `tab` touched in the last 24 hours, and all of them.
     fn tab_counts(&self, tab: &str, now: i64) -> (usize, usize) {
-        self.items.iter().filter(|it| self.in_tab(tab, it)).fold((0, 0), |(day, all), it| {
-            (day + usize::from(now - it.mtime < DAY_MS), all + 1)
-        })
+        self.items
+            .iter()
+            .filter(|it| self.in_tab(tab, it, false))
+            .fold((0, 0), |(day, all), it| {
+                (day + usize::from(now - it.mtime < DAY_MS), all + 1)
+            })
     }
 
     /// Indices into `items`, filtered by tab and query, ranked. Port of `view()` at :476.
@@ -312,8 +329,12 @@ impl App {
     /// `view`, and whether the query filtered it by the fuzzy fallback rather than literally.
     fn view_ranked(&self) -> (Vec<usize>, bool) {
         let tab = self.tabs.get(self.p_idx).map(String::as_str).unwrap_or(ALL_TAB);
-        let mut idx: Vec<usize> =
-            (0..self.items.len()).filter(|&i| self.in_tab(tab, &self.items[i])).collect();
+        let mut idx: Vec<usize> = (0..self.items.len())
+            .filter(|&i| {
+                let it = &self.items[i];
+                self.in_tab(tab, it, self.deep.is_some() || it.matches_identity(&self.q))
+            })
+            .collect();
 
         let mut fuzzy = false;
         if let Some(d) = &self.deep {
@@ -673,7 +694,10 @@ impl App {
     /// How many sessions are waiting on you: exactly what the `◆ waiting` tab holds, so the key
     /// bar's count and the panel's never disagree.
     fn waiting_count(&self) -> usize {
-        self.items.iter().filter(|it| self.in_tab(WAITING_TAB, it)).count()
+        self.items
+            .iter()
+            .filter(|it| self.in_tab(WAITING_TAB, it, false))
+            .count()
     }
 
     /// The project panel: `model::tabs_for`, plus a waiting tab right below the open one while any
@@ -2214,7 +2238,7 @@ fn side_panel(app: &App, w: usize, rows: usize) -> Vec<Line<'static>> {
 fn tab_group(tab: &str) -> u8 {
     match tab {
         ALL_TAB | OPEN_TAB | WAITING_TAB => 0,
-        ARCHIVED_TAB => 2,
+        HELPERS_TAB | ARCHIVED_TAB => 2,
         _ => 1,
     }
 }
@@ -2504,11 +2528,11 @@ fn tab_marks(app: &App, it: &Item, sel: Option<Style>) -> Vec<Span<'static>> {
     spans
 }
 
-/// The small tag a session from another agent carries; Claude's, the default, carry none.
+/// The strip's short source tag; the preview has room to name the helper's launcher too.
 fn source_tag(it: &Item) -> Option<&'static str> {
     match it.source {
         Source::Claude => None,
-        Source::Codex if it.via_claude => Some("codex · via claude"),
+        Source::Codex if it.via_claude => Some("codex helper"),
         source => Some(source.as_str()),
     }
 }
@@ -2671,7 +2695,8 @@ fn preview(
     let title = sanitize(it.display_name());
     let mut head = Vec::new();
     if let Some(tag) = source_tag(it) {
-        head.push(Span::styled(format!("{tag} "), theme::agent_tag()));
+        let via = if it.is_helper() { " · via claude" } else { "" };
+        head.push(Span::styled(format!("{tag}{via} "), theme::agent_tag()));
     }
     head.push(Span::styled(title, theme::accent()));
     lines.push(Line::from(head));
@@ -3433,7 +3458,7 @@ fn help_lines(cols: usize, rows: usize) -> Vec<Line<'static>> {
         ]),
         k(
             "↑ ↓",
-            "project · ← → session · CLI: sessions name <ref> \"label\" or --clear",
+            "project/⚙ helpers · ← → session · sessions name <ref> \"label\" or --clear",
         ),
         Line::from(vec![
             Span::styled(format!("{:<7}", "type"), key),
@@ -3448,7 +3473,7 @@ fn help_lines(cols: usize, rows: usize) -> Vec<Line<'static>> {
     v.push(Line::from(vec![
         Span::styled(format!("{:<7}", "^f"), key),
         if cfg!(target_arch = "wasm32") || rg_found() {
-            Span::raw("search every transcript on disk")
+            Span::raw("search all text, ⚙ helpers too")
         } else {
             Span::raw(format!("needs ripgrep: {}", search::INSTALL_HINT))
         },
@@ -5115,6 +5140,53 @@ mod tests {
         assert_eq!(e, vec![Some(0), Some(1), Some(2), None, Some(3), Some(4), None, Some(5)]);
         let only: Vec<String> = [ALL_TAB, "sessio"].map(String::from).to_vec();
         assert_eq!(panel_entries(&only), vec![Some(0), None, Some(1)]);
+    }
+
+    #[test]
+    fn a_helper_has_its_own_collection_but_remains_an_exact_or_full_text_hit() {
+        let mut app = fixture(&[ALL_TAB, "sample"]);
+        app.items.truncate(2);
+        app.items[0].source = Source::Codex;
+        app.items[0].via_claude = true;
+        app.items[0].project = "helper-only".into();
+        app.items[0].rebuild_hay();
+        app.rebuild_tabs();
+        assert_eq!(app.tabs, [ALL_TAB, "sample", HELPERS_TAB]);
+        assert_eq!(app.tab_counts(ALL_TAB, model::now_ms()).1, 1);
+        assert_eq!(app.tab_counts(HELPERS_TAB, model::now_ms()).1, 1);
+        assert_eq!(app.view(), [1]);
+
+        app.q = "helper-only".into();
+        assert!(app.view().is_empty());
+        app.deep = Some(Deep {
+            query: app.q.clone(),
+            keys: HashSet::from([app.items[0].key.clone()]),
+            files: vec![],
+        });
+        assert_eq!(app.view(), [0]);
+        assert!(frame(&mut app, 120, 26).join("\n").contains("codex helper"));
+        app.leave_text_search();
+        assert!(app.view().is_empty());
+        for q in [app.items[0].reference(), app.items[0].id.clone()] {
+            app.q = q;
+            assert_eq!(app.view(), [0]);
+        }
+
+        app.q.clear();
+        app.p_idx = 2;
+        assert_eq!(app.view(), [0]);
+        app.toggle_archive();
+        assert_eq!(app.tabs, [ALL_TAB, "sample", ARCHIVED_TAB]);
+        app.q = app.items[0].reference();
+        assert!(
+            app.view().is_empty(),
+            "an exact id does not bypass the archive"
+        );
+        app.p_idx = 2;
+        assert_eq!(app.view(), [0]);
+        app.toggle_archive();
+        assert!(app.flash.contains(&format!("back in {HELPERS_TAB}")));
+        assert_eq!(app.tabs, [ALL_TAB, "sample", HELPERS_TAB]);
     }
 
     #[test]

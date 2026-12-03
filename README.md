@@ -122,8 +122,11 @@ sessio lists local sessions newest first, grouped by folder:
   prompt, reply and cumulative token counts when present. `find --text` searches rollout
   conversations, not instructions or reasoning. `↵` runs `codex resume <id>` in the recorded
   cwd; `^o` resumes in a new Ghostty window, and `^n` starts a fresh Claude there as usual.
-  The tag is `codex`, or `codex · via claude` for a Claude Code companion. Running detection,
-  reply, follow, kill and digest activity are Claude-only. SQLite-only history is not read.
+  A rollout whose `originator` is `Claude Code` is tagged `codex helper · via claude`. Browse
+  these runs in **`⚙ helpers`**, beside the archive, rather than in ordinary project tabs.
+  A full id/ref or `^f` text match can still surface one in `⌂ everything`. Archiving a helper
+  moves it to the archive; unarchiving returns it to helpers. No parent session is inferred.
+  Running detection, reply, follow, kill and digest activity are Claude-only. SQLite-only history is not read.
 
 Missing sources are skipped. All three share the same 300-session browse cap.
 
@@ -131,7 +134,7 @@ Missing sources are skipped. All three share the same 300-session browse cap.
 
 | Key | Action |
 |---|---|
-| `↑` / `↓` | switch project |
+| `↑` / `↓` | switch project or collection, including `⚙ helpers` for Codex runs launched by Claude Code |
 | `←` / `→` | move between session tabs (`→` reveals more) |
 | type | filter the newest 300 by alias, title, project, first prompt, branch, cwd, source or exact ref, within the selected tab |
 | `^w` / `⌥⌫` | delete the last word of the query |
@@ -160,6 +163,7 @@ issues, `^o` and `^n` are dashboard-only). A bare `sessions` still opens the das
 sessions ls                        # recent sessions, newest first (20; -n 0 for all)
 sessions ls --here --open          # unfinished work in this folder's project
 sessions ls --waiting              # running sessions blocked on you
+sessions ls --helpers              # ordinary sessions and Codex companion runs
 sessions find "login bug"          # same metadata search as typing in the dashboard
 sessions find "fix/login" --source codex  # look for a branch among Codex sessions
 sessions find --text ECONNRESET    # search inside every transcript (needs rg)
@@ -201,9 +205,12 @@ sessions digest --host lansium     # what happened over there; `sessions --host 
   the request is still short. A complete short file has no warning. This is not a terminal
   screen: a waiting dialog need not be in the transcript.
 - **Filters** for `ls` and `find`: `-p`/`--project <name>`, `--here`, `--open`, `--running`,
-  `--waiting`, `--archived`, `-n`/`--limit <N>`, `--source <claude|copilot|codex>`.
-  `--source` selects the agent that wrote the session; `find --text --source codex` searches
-  only Codex conversations, including rollouts older than the browse cap.
+  `--waiting`, `--archived`, `--helpers`, `-n`/`--limit <N>`, `--source <claude|copilot|codex>`.
+  By default, `ls` and metadata `find` omit helper runs. `--helpers` adds them; `--source codex`
+  includes both ordinary Codex and helper runs. `find` with a full native id or `source:id` and
+  `find --text` can return a matching helper even beyond the browse cap. Other filters still
+  apply, including `--archived` to see archived matches. Helper rows say `[helper]` in text
+  and add `"helper": true` in JSON.
 - **`--json`** on `ls`, `find` and `show` prints one JSON document with the state the dashboard
   shows: why a session is open, the process running it and what it is doing, whether it is
   archived, and the transcript's path. `show --json` adds `tokens`

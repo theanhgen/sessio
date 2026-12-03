@@ -500,6 +500,8 @@ fn scenes() -> Vec<(&'static str, Scene)> {
                 },
             ]);
             app.items[0].via_claude = true;
+            app.rebuild_tabs();
+            select_tab(&mut app, HELPERS_TAB);
             app
         }),
         ("unicode", |_, _| {

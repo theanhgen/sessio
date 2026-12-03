@@ -54,7 +54,7 @@ const PROJECT_MAX: usize = 20;
 pub fn usage() -> String {
     format!(
         "sessio {} — find and resume past Claude Code, Copilot CLI and Codex CLI sessions.
-Codex rollouts (~/.codex/sessions) are tagged `codex`; `via claude` marks the companion.
+Codex runs launched by Claude Code live in the ⚙ helpers collection, not the default tabs.
 Running detection, reply, follow and kill are Claude-only.
 
 USAGE:
@@ -108,7 +108,9 @@ FILTERS (ls, find):
   -p, --project <name>   one project       --here       the project of this folder
   --open                 unfinished work   --running    attached Claude or running/blocked job
   --waiting              waiting on you    --archived   archived sessions only
-  --source <agent>       only claude, copilot or codex
+  --source <agent>       only claude, copilot or codex (codex includes helpers)
+  --helpers              include helper runs alongside ordinary sessions; a full id/ref
+                         in find or a find --text hit also includes the matching helper
   -n, --limit <N>        default {DEFAULT_LIMIT}, 0 for all
   --json                 one JSON array, for scripts and agents
   --host <name>          read a pulled machine instead of this one (ls, find,
@@ -221,6 +223,7 @@ struct Opts {
     running: bool,
     waiting: bool,
     archived: bool,
+    helpers: bool,
     json: bool,
     text: bool,
     force: bool,
@@ -241,6 +244,7 @@ const LIST_FLAGS: &[&str] = &[
     "--running",
     "--waiting",
     "--archived",
+    "--helpers",
     "--limit",
     "--json",
     "--host",
@@ -333,6 +337,7 @@ fn parse(cmd: &str, raw: &[String]) -> Result<Opts, Fail> {
             "--running" => o.running = true,
             "--waiting" => o.waiting = true,
             "--archived" => o.archived = true,
+            "--helpers" => o.helpers = true,
             "--json" => o.json = true,
             "--text" => o.text = true,
             "--force" => o.force = true,
@@ -530,8 +535,22 @@ fn list(o: &Opts, query: Option<&str>) -> Result<(), Fail> {
         }
         None => None,
     };
-    let extra: Vec<PathBuf> = files.iter().flatten().cloned().collect();
-    let w = World::load(&extra);
+    let catalog = Catalog::scan();
+    let mut extra: Vec<PathBuf> = files.iter().flatten().cloned().collect();
+    // A full id names a file even outside the browse cap. A prefix or a prose match does not.
+    if let Some(q) = query.filter(|_| !o.text) {
+        let qualified = q.split_once(':').map(|(s, id)| (Some(s), id));
+        for (source, id) in std::iter::once((None, q)).chain(qualified) {
+            extra.extend(
+                catalog
+                    .matching(id)
+                    .take_while(|r| r.id == id)
+                    .filter(|r| source.is_none_or(|s| r.source.as_str() == s))
+                    .map(|r| r.file.clone()),
+            );
+        }
+    }
+    let w = World::from_catalog(catalog, &extra);
     let hits: Option<HashSet<String>> =
         files.map(|fs| fs.iter().filter_map(|f| discover::key_for_file(f)).collect());
     let project = project_filter(o, &w)?;
@@ -540,6 +559,11 @@ fn list(o: &Opts, query: Option<&str>) -> Result<(), Fail> {
         .filter(|&i| {
             let it = &w.items[i];
             w.archived(it) == o.archived
+                && (!it.is_helper()
+                    || o.helpers
+                    || o.source == Some(Source::Codex)
+                    || o.text
+                    || query.is_some_and(|q| it.matches_identity(q)))
                 && o.source.is_none_or(|s| it.source == s)
                 && project.as_ref().is_none_or(|p| it.project == *p)
                 && (!o.open || it.open)
@@ -583,10 +607,8 @@ fn project_filter(o: &Opts, w: &World) -> Result<Option<String>, Fail> {
     }
     let dir = std::env::current_dir().map_err(|e| err(format!("can't read this folder: {e}")))?;
     let home = std::env::var_os("HOME").map(PathBuf::from);
-    // Every project is a candidate, archived ones included, so `--archived --here` still works.
-    let tabs = model::tabs_for(&w.items, &Archive::default());
-    model::tab_for_dir(&w.items, &tabs, &dir, home.as_deref())
-        .map(|t| Some(tabs[t].clone()))
+    model::project_for_dir(&w.items, &dir, home.as_deref())
+        .map(|project| Some(project.to_owned()))
         .ok_or_else(|| err(format!("no sessions were started in {} or above it", dir.display())))
 }
 
@@ -603,11 +625,12 @@ fn rows_text(w: &World, idx: &[usize], width: usize) -> String {
     for &i in idx {
         let it = &w.items[i];
         let line = format!(
-            "{} {}  {:>3}  {}  {}",
+            "{} {}  {:>3}  {}  {}{}",
             mark(w, it),
             w.catalog.short(it),
             ui::ago(it.mtime),
             pad(&it.project, pw),
+            if it.is_helper() { "[helper] " } else { "" },
             one_line(it.display_name())
         );
         s.push_str(&clip(&line, width));
@@ -1502,6 +1525,8 @@ struct SessionJson<'a> {
     source: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     via: Option<&'static str>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    helper: bool,
     title: &'a str,
     alias: Option<&'a str>,
     project: &'a str,
@@ -1539,6 +1564,7 @@ fn session_json<'a>(w: &'a World, it: &'a Item, title: &'a str) -> SessionJson<'
         host: discover::host(),
         source: it.source.as_str(),
         via: it.via_claude.then_some("claude"),
+        helper: it.is_helper(),
         title,
         alias: it.alias.as_deref(),
         project: &it.project,

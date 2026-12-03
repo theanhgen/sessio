@@ -89,17 +89,14 @@ pub fn rank_kind(items: &[(&str, i64)], query: &str) -> (Vec<usize>, Kind) {
 /// Rank only the rows admitted by the current tab or CLI filters. IDs are identities,
 /// not fuzzy text: a scattered match in a UUID is not a useful way to find a session.
 pub fn sessions(items: &[Item], scope: Vec<usize>, query: &str) -> (Vec<usize>, Kind) {
-    let qualified = query.split_once(':');
     ranked(
         scope,
         query,
         |i| items[i].mtime,
         |i, q| {
             let it = &items[i];
-            if qualified == Some((it.source.as_str(), it.id.as_str())) {
-                Some((0, 0))
-            } else if it.id == query {
-                Some((0, 1))
+            if it.matches_identity(query) {
+                Some((0, usize::from(it.id == query)))
             } else if it.alias.as_ref().is_some_and(|a| a.to_lowercase() == q) {
                 Some((1, 0))
             } else {
