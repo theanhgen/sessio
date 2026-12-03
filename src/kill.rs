@@ -63,7 +63,7 @@ impl Verdict {
     pub fn refusal(&self) -> Option<String> {
         match self {
             Verdict::Stale { .. } => None,
-            Verdict::NotRunning => Some("no running process observed — nothing to end".into()),
+            Verdict::NotRunning => Some("not running — there is nothing to end".into()),
             Verdict::Recent { idle_ms } => Some(format!(
                 "active {} ago — only a session idle for more than 48h can be ended",
                 span(*idle_ms)
@@ -169,7 +169,7 @@ mod native {
         match crate::live::scan().get(id) {
             Some(l) if l.pid == pid => {}
             Some(l) => return Err(format!("the session moved to pid {} — look again", l.pid)),
-            None => return Err("its process is no longer observed".into()),
+            None => return Err("it is no longer running".into()),
         }
         if crate::jobs::local_snapshot().contains_key(id) {
             return Err(crate::jobs::MANAGED.into());
@@ -245,7 +245,10 @@ mod tests {
     fn a_session_that_is_not_running_is_refused() {
         let v = verdict(None, NOW - 30 * 24 * H, NOW);
         assert_eq!(v, Verdict::NotRunning);
-        assert!(v.refusal().unwrap().contains("no running process observed"));
+        assert_eq!(
+            v.refusal().as_deref(),
+            Some("not running — there is nothing to end")
+        );
     }
 
     #[test]

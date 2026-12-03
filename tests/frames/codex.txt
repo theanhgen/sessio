@@ -5,7 +5,7 @@
  catalog   │ ───────────────────────────────────────────────
            │ codex · via claude Compare sample indexes
            │    ○ recently updated · 12m ago
-           │      live status unknown
+           │      status unknown
            │    catalog · main · 2 prompts
            │    8K file · named
            │ first: Check the sample catalog
@@ -23,7 +23,7 @@
  ╌╌╌╌╌╌╌╌  │ 1/2 ○codex · via claude Compare sample indexes│ +1›
  catalog   │ ───────────────────────────────────────────────────────────────────
            │ codex · via claude Compare sample indexes
-           │    ○ recently updated · 12m ago · live status unknown
+           │    ○ recently updated · 12m ago · status unknown
            │    catalog · main · 2 prompts
            │    8K file · named
            │ first: Check the sample catalog
@@ -48,12 +48,12 @@
  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │ 1/2 ○codex · via claude Compare sample indexes│○codex Review samples│
  catalog       2   2  │ ────────────────────────────────────────────────────────────────────────────────
                       │ codex · via claude Compare sample indexes
-                      │    ○ recently updated · 12m ago · live status unknown
-                      │    catalog · main · 2 prompts
+                      │    ○ recently updated · 12m ago · status unknown   catalog · main · 2 prompts
                       │    8K file · named
                       │      first  Check the sample catalog
                       │       last  Compare the two indexes
                       │      reply  Both indexes contain the same entries.
+                      │
                       │
                       │
                       │
@@ -75,7 +75,7 @@
  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │ 1/2 ○codex · via claude Compare sample indexes│○codex Review samples│
  catalog        2   2  │ ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
                        │ codex · via claude Compare sample indexes
-                       │    ○ recently updated · 12m ago · live status unknown   catalog · main · 2 prompts
+                       │    ○ recently updated · 12m ago · status unknown   catalog · main · 2 prompts
                        │    8K file · named
                        │      first  Check the sample catalog
                        │       last  Compare the two indexes
@@ -117,7 +117,7 @@
  catalog   │ ─────────────────────────────────────
            │ codex · via claude Compare sample in…
            │    ○ recently updated · 12m ago
-           │      live status unknown
+           │      status unknown
            │    catalog · main · 2 prompts
            │ last: Compare the two indexes
            │ reply: Both indexes contain the same
@@ -127,12 +127,11 @@
 window too small (need 50x12)
 ⌂ everything · 1/2
 ○codex · via claude Compare sample indexes
-○ recently updated · 12m ago
-  live status unknown
+○ recently updated · 12m ago · status unknown
 ↑↓ ←→ · ↵ resume · ? help · esc quit
 === 80x11 ===
 window too small (need 50x12)
 ⌂ everything · 1/2
 ○codex · via claude Compare sample indexes
-○ recently updated · 12m ago · live status unknown
+○ recently updated · 12m ago · status unknown
 ↑↓ ←→ · ↵ resume · ? help · esc quit

@@ -4,7 +4,7 @@
  ╌╌╌╌╌╌╌╌  │ 1/1 ●Index audit│
  sample-i… │ ───────────────────────────────────────────────
            │ Index audit
-           │    ● active · 1m ago · live status not observed
+           │    ● active · 1m ago · not running
            │    sample-index
            │    79K file · named
            │ first: Check the sample index
@@ -23,7 +23,7 @@
  ╌╌╌╌╌╌╌╌  │ 1/1 ●Index audit│
  sample-i… │ ───────────────────────────────────────────────────────────────────
            │ Index audit
-           │    ● active · 1m ago · live status not observed   sample-index
+           │    ● active · 1m ago · not running   sample-index
            │    79K file · named
            │ first: Check the sample index
            │ reading transcript…
@@ -48,7 +48,7 @@
  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │ 1/1 ●Index audit│
  sample-index  1   1  │ ────────────────────────────────────────────────────────────────────────────────
                       │ Index audit
-                      │    ● active · 1m ago · live status not observed   sample-index
+                      │    ● active · 1m ago · not running   sample-index
                       │    79K file · named
                       │      first  Check the sample index
                       │             reading transcript…
@@ -75,7 +75,7 @@
  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │ 1/1 ●Index audit│
  sample-index   1   1  │ ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
                        │ Index audit
-                       │    ● active · 1m ago · live status not observed   sample-index
+                       │    ● active · 1m ago · not running   sample-index
                        │    79K file · named
                        │      first  Check the sample index
                        │             reading transcript…
@@ -116,22 +116,22 @@
  ╌╌╌╌╌╌╌╌  │ 1/1 ●Index audit│
  sample-i… │ ─────────────────────────────────────
            │ Index audit
-           │    ● active · 1m ago
-           │      live status not observed
+           │    ● active · 1m ago · not running
            │    sample-index
            │    79K file · named
            │ first: Check the sample index
            │ reading transcript…
+           │
 
 === 49x12 ===
 window too small (need 50x12)
 ⌂ everything · 1/1
 ●Index audit
-● active · 1m ago · live status not observed
+● active · 1m ago · not running
 ↑↓ ←→ · ↵ resume · ? help · esc quit
 === 80x11 ===
 window too small (need 50x12)
 ⌂ everything · 1/1
 ●Index audit
-● active · 1m ago · live status not observed
+● active · 1m ago · not running
 ↑↓ ←→ · ↵ resume · ? help · esc quit

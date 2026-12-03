@@ -5,7 +5,7 @@
  ◆ waiting │ ───────────────────────────────────────────────
  ╌╌╌╌╌╌╌╌  │ copilot triage flaky CI job
  web-app   │    ○ recently updated · 23h ago
- api       │      live status not observed
+ api       │      status unknown
  cli-tool  │    cli-tool · feat/limiter · 6 prompts
  docs      │    34K file · auto-named
  ╌╌╌╌╌╌╌╌  │ recap: The flake is a timing test racing the
@@ -23,7 +23,7 @@
  ⏸ open    │ 6/7 ‹5 ○copilot triage flaky CI job│▶write onboarding…│
  ◆ waiting │ ───────────────────────────────────────────────────────────────────
  ╌╌╌╌╌╌╌╌  │ copilot triage flaky CI job
- web-app   │    ○ recently updated · 23h ago · live status not observed
+ web-app   │    ○ recently updated · 23h ago · status unknown
  api       │    cli-tool · feat/limiter · 6 prompts
  cli-tool  │    34K file · auto-named
  docs      │ recap: The flake is a timing test racing the runner's clock.
@@ -48,7 +48,7 @@
  ⏸ open        2   3  │ 6/7 ‹4 ○dark mode…│○copilot triage flaky CI job│▶write onboarding…│
  ◆ waiting     1   1  │ ────────────────────────────────────────────────────────────────────────────────
  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │ copilot triage flaky CI job
- web-app       2   2  │    ○ recently updated · 23h ago · live status not observed
+ web-app       2   2  │    ○ recently updated · 23h ago · status unknown
  api           2   2  │    cli-tool · feat/limiter · 6 prompts
  cli-tool      2   2  │    34K file · auto-named
  docs          ·   1  │      recap  The flake is a timing test racing the runner's clock.
@@ -75,7 +75,7 @@
  ⏸ open         2   3  │ 6/7 ◆fix login…│●▶add rate…│◉refactor the…│○▶ship the…│○dark mode…│○copilot triage flaky CI job│▶write onboarding…│
  ◆ waiting      1   1  │ ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │ copilot triage flaky CI job
- web-app        2   2  │    ○ recently updated · 23h ago · live status not observed   cli-tool · feat/limiter · 6 prompts
+ web-app        2   2  │    ○ recently updated · 23h ago · status unknown   cli-tool · feat/limiter · 6 prompts
  api            2   2  │    34K file · auto-named
  cli-tool       2   2  │      recap  The flake is a timing test racing the runner's clock.
  docs           ·   1  │      first  why does the macOS test job fail one run in five?
@@ -117,7 +117,7 @@
  ◆ waiting │ ─────────────────────────────────────
  ╌╌╌╌╌╌╌╌  │ copilot triage flaky CI job
  web-app   │    ○ recently updated · 23h ago
- api       │      live status not observed
+ api       │      status unknown
  cli-tool  │ reply: Pinned macos-14. The timing
  docs      │ test is still fragile.
  ╌╌╌╌╌╌╌╌  │
@@ -128,13 +128,12 @@ window too small (need 50x12)
 "triage flaky CI job" is a Copilot session: ^r i…
 ⌂ everything · 6/7
 ○copilot triage flaky CI job
-○ recently updated · 23h ago
-  live status not observed
+○ recently updated · 23h ago · status unknown
 ◆ 1 waiting on you · ↑↓ ←→ · ↵ resume · ? help ·…
 === 80x11 ===
 window too small (need 50x12)
 "triage flaky CI job" is a Copilot session: ^r is Claude-only · ↵ resumes
 ⌂ everything · 6/7
 ○copilot triage flaky CI job
-○ recently updated · 23h ago · live status not observed
+○ recently updated · 23h ago · status unknown
 ◆ 1 waiting on you · ↑↓ ←→ · ↵ resume · ? help · esc quit

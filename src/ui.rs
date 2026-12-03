@@ -704,9 +704,14 @@ impl App {
             return;
         }
         if !it.is_running(&self.live) {
+            let why = if crate::discover::host().is_some() {
+                format!("{short}: status unknown on a pulled copy")
+            } else {
+                format!("{short} is not running")
+            };
             self.say(
                 Tone::Warning,
-                format!("{short}: no running session observed — nothing to follow"),
+                format!("{why} — nothing to follow"),
             );
             return;
         }
@@ -3088,8 +3093,8 @@ type StateSeg = (String, Style);
 /// Where the state rows start: level with the preview's other facts.
 const STATE_INDENT: usize = 3;
 
-/// A fresh background report, an observed process, or just transcript recency. A recent write
-/// doesn't prove a session is running; missing live evidence doesn't prove it has stopped.
+/// A fresh background report, an attached process, or transcript recency. Only local Claude
+/// has a live detector; a pulled transcript cannot tell us whether its process has stopped.
 fn state_segments(app: &App, it: &Item, now: i64) -> Vec<StateSeg> {
     let mut v: Vec<StateSeg> = Vec::new();
     if let Some(job) = &it.background {
@@ -3120,10 +3125,10 @@ fn state_segments(app: &App, it: &Item, now: i64) -> Vec<StateSeg> {
             v.push((format!("updated {ago}"), dim()));
         }
         v.push((
-            if it.source == Source::Codex {
-                "live status unknown"
+            if it.source == Source::Claude && crate::discover::host().is_none() {
+                "not running"
             } else {
-                "live status not observed"
+                "status unknown"
             }
             .into(),
             dim(),
@@ -3220,11 +3225,7 @@ fn follow_preview(app: &App, f: &Follow, width: usize, rows: usize) -> Vec<Line<
             theme::running(),
             format!(" · {}", running_where(live)),
         ),
-        _ => (
-            "◌ follow paused",
-            theme::attention(),
-            " · live status not observed".into(),
-        ),
+        _ => ("◌ ended", theme::attention(), " · no longer running".into()),
     };
     let mut head = vec![Span::styled(title.clone(), theme::accent())];
     let used = UnicodeWidthStr::width(title.as_str())
@@ -4582,7 +4583,7 @@ mod tests {
             "nothing to follow in a session nobody is running"
         );
         assert!(
-            app.flash.contains("no running session observed"),
+            app.flash.ends_with(" is not running — nothing to follow"),
             "and it says so: {:?}",
             app.flash
         );
@@ -4638,7 +4639,7 @@ mod tests {
         let f = app.follow.as_ref().expect("stopping does not unpin");
         assert!(f.ended);
         let shown = frame(&mut app, 120, 20).join("\n");
-        assert!(shown.contains("live status not observed"), "{shown}");
+        assert!(shown.contains("◌ ended · no longer running"), "{shown}");
         assert!(shown.contains("shipped it"), "the tail stays: {shown}");
     }
 
@@ -5385,7 +5386,7 @@ mod tests {
         app.cur = 0;
         app.kill_key();
         assert!(
-            app.flash.contains("no running process observed"),
+            app.flash.contains("not running — there is nothing to end"),
             "{:?}",
             app.flash
         );
@@ -5468,18 +5469,18 @@ mod tests {
         let mut app = base();
         app.items[0].mtime = model::now_ms() - 2 * 60_000;
         v.push((
-            "recent, not observed",
+            "recent, not running",
             app,
-            "● active · 2m ago · live status not observed",
+            "● active · 2m ago · not running",
             None,
         ));
 
         let mut app = base();
         app.items[0].mtime = model::now_ms() - 3 * 3_600_000;
         v.push((
-            "today, not observed",
+            "today, not running",
             app,
-            "○ recently updated · 3h ago · live status not observed",
+            "○ recently updated · 3h ago · not running",
             None,
         ));
 
@@ -5490,7 +5491,7 @@ mod tests {
         v.push((
             "unanswered prompt",
             app,
-            "updated 3d ago · live status not observed",
+            "updated 3d ago · not running",
             Some("▶ unfinished · your prompt got no reply"),
         ));
 
@@ -5501,7 +5502,7 @@ mod tests {
         v.push((
             "git WIP",
             app,
-            "updated 3d ago · live status not observed",
+            "updated 3d ago · not running",
             Some("▶ unfinished · uncommitted changes"),
         ));
         v
@@ -5918,7 +5919,7 @@ mod tests {
         };
         let order = [
             at(app.items[0].display_name()),
-            at("not observed"),
+            at("not running"),
             at("tokens in 10"),
             at("recap  Goal"),
             at("first  first prompt"),
@@ -5931,7 +5932,7 @@ mod tests {
         assert!(rows[at("tokens")].contains("1K file · unnamed"), "{rows:?}");
         assert_eq!(
             at("lifelab · main · 5 prompts"),
-            at("not observed"),
+            at("not running"),
             "{rows:?}"
         );
     }
@@ -5944,7 +5945,7 @@ mod tests {
             !rows.contains("1K · unnamed"),
             "file facts go first:\n{rows}"
         );
-        for kept in ["not observed", "recap:", "reply:", "PgDn"] {
+        for kept in ["not running", "recap:", "reply:", "PgDn"] {
             assert!(rows.contains(kept), "{kept}:\n{rows}");
         }
         // At the minimum the recap's first rows outlast the reply's third line.

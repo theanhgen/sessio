@@ -130,9 +130,9 @@ glyphs are pairwise distinct.
 |---|---|---|---|---|
 | `◆` | waiting | dot, `◆ waiting` tab, key bar `◆ N waiting on you`, preview `◆ waiting on you · <what for> · pid · tty` | a running session is stopped on a question or permission prompt | attention, bold |
 | `◉` | running | dot, preview `◉ running · busy · pid · tty` or `◉ running (background)` | an attached process or a fresh job reporting `running` | running |
-| `●` | active | dot, preview `● active · 2m ago · live status not observed` | transcript written in the last 5 minutes | running |
-| `○` | recent | dot, preview `○ recently updated · 3h ago · live status not observed` | written in the last 24 hours | recent |
-| (none) | — | dot, preview `updated 3d ago · live status not observed` | older than 24 hours | — |
+| `●` | active | dot, preview `● active · 2m ago · not running` (local Claude) | transcript written in the last 5 minutes | running |
+| `○` | recent | dot, preview `○ recently updated · 3h ago · not running` (local Claude) | written in the last 24 hours | recent |
+| (none) | — | dot, preview `updated 3d ago · not running` (local Claude) | older than 24 hours | — |
 | `▶` | unfinished | tab mark, preview `▶ unfinished · <reason>` | the reason (`open_reason`): `your prompt got no reply`, `recap says your move`, `Claude asked / proposed next` (only for 3 days), `uncommitted changes` (git WIP, on the folder's newest session) | attention |
 | `⏸` | open | tab `⏸ open` | the collection of unfinished sessions | dim / selection |
 | `🗄` | archived | tab `🗄️ archived` (with U+FE0F: terminals draw `🗄` two cells wide, and only that form measures as two), preview line | hidden locally by `^a`; comes back when written to again | dim |
@@ -140,7 +140,7 @@ glyphs are pairwise distinct.
 | `copilot` | — | tab and preview tag | written by GitHub Copilot CLI | agent tag |
 | `codex` | — | tab and preview tag | Codex rollout; `codex · via claude` for `session_meta.payload.originator == "Claude Code"` | agent tag |
 | `stale` | stale | preview `◉ running · stale · idle Nd · pid · tty`, key bar `^k end-stale` | running but idle for more than 48 hours; `^k` can end it | dim |
-| `◌` | follow paused | follow header | no running state observed; keep the last tail | attention |
+| `◌` | ended / follow paused | follow header | local Claude stopped, or the background job reports a non-running state; keep the last tail | attention |
 | `⏳` | sending | tab mark, preview `⏳ sending "…"`, pending feedback | a `^r` reply is on its way to this session | primary text |
 | `✓` | contains | preview `✓ contains "…"` | matched a `^f` content search | attention |
 | `⚑` | issues | preview line, `^g` list | open GitHub issues for the folder's repo | attention / dim |
@@ -152,7 +152,8 @@ The waiting dot outranks running, which outranks recency: a session shows one do
 The preview says the highlighted session's state in words, on fixed rows: the row under the title
 (`CHROME + 2`) is always the state, and an unfinished session's `▶ unfinished · <reason>` is always
 the row after it. State the observed process, job, or transcript age. Only a process has a pid
-and tty. A transcript written a minute ago with no live evidence says `live status not observed`.
+and tty. With no job or attached process, local Claude says `not running`. Copilot, Codex and
+pulled `--host` rows say `status unknown`: there is no live detector for them.
 
 **Background jobs:** read local `jobs/*/state.json` under the Claude config directory. Cache the
 parse by path and mtime; recheck freshness and transcript identity every refresh. Join `sessionId`

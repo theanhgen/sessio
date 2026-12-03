@@ -314,7 +314,7 @@
         <li><span class="m" role="img" aria-label="active, unfinished"><span class="run">●</span><span class="attn">▶</span></span><span class="age">2m</span><span class="proj">api</span><span class="t">add rate limiting to auth routes</span><span class="st">unfinished</span></li>
         <li><span class="m run" role="img" aria-label="running">◉</span><span class="age">41m</span><span class="proj">api</span><span class="t">refactor the cache layer</span><span class="st run">running · ttys004</span></li>
         <li><span class="m" role="img" aria-label="recent, unfinished"><span class="rec">○</span><span class="attn">▶</span></span><span class="age">3h</span><span class="proj">cli-tool</span><span class="t">ship the release workflow</span><span class="st">unfinished</span></li>
-        <li><span class="m rec" role="img" aria-label="recent">○</span><span class="age">15h</span><span class="proj">web-app</span><span class="t">dark mode tokens</span><span class="st">recently updated · live status not observed</span></li>
+        <li><span class="m rec" role="img" aria-label="recent">○</span><span class="age">15h</span><span class="proj">web-app</span><span class="t">dark mode tokens</span><span class="st">recently updated · not running</span></li>
       </ul>
     </figure>
 
@@ -413,7 +413,7 @@ The demo needs JavaScript. Everything else on this page does not.</noscript></pr
         <h3><span class="i" aria-hidden="true">2</span>See where it stopped</h3>
         <p>The preview answers the question you actually have: what was this, and what happened last?</p>
         <ul>
-          <li><b>Its state in words</b>: an attached process shows its pid and tty. A fresh Claude background job shows its state and, when blocked, its question or <code>reason not reported</code>. With neither, you see the transcript age, not a claim that the session stopped.</li>
+          <li><b>Its state in words</b>: an attached process shows its pid and tty. A fresh Claude background job shows its state and, when blocked, its question or <code>reason not reported</code>. With neither, local Claude says <code>not running</code>. Copilot, Codex and pulled copies say <code>status unknown</code>.</li>
           <li>Job reports need a matching transcript, must be at most seven days old and cannot predate the transcript's last write. <code>SESSIO_AGENTS=0</code> disables them.</li>
           <li><b>Claude's recap</b>, the first and last prompt, then the latest reply as markdown — all of it, with <kbd>PgUp</kbd> <kbd>PgDn</kbd>.</li>
           <li><b>Token totals</b> per session: input, output, cache write and read. No prices.</li>

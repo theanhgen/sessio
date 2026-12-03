@@ -1558,7 +1558,7 @@ fn kill_refuses_anything_but_a_stale_idle_session() {
     let o = f.run(&["kill", "aaaa1"]);
     assert_eq!(o.status.code(), Some(1));
     assert!(
-        stderr(&o).contains("no running process observed"),
+        stderr(&o).contains("not running — there is nothing to end"),
         "{}",
         stderr(&o)
     );

@@ -4,18 +4,18 @@
  ⏸ open    │ 4/7 ‹3 ○▶ship the release workflow│ +3›
  ◆ waiting │ ───────────────────────────────────────────────
  ╌╌╌╌╌╌╌╌  │ ship the release workflow
- web-app   │    ○ recently updated · 3h ago
- api       │      live status not observed
- cli-tool  │    ▶ unfinished · recap says your move
- docs      │    cli-tool · feat/limiter · 31 prompts
- ╌╌╌╌╌╌╌╌  │ recap: Release workflow written and dry-run on
- 🗄️ archi… │ a fork. Signing is undecided; the first tag is
-           │ yours.
-           │ reply: ↑ 5 lines above
-           │    and says so
-           │ 2. step 2 of the release, which does one thing
-           │    and says so
-           │ lines 6–8 of 56 · ↓ 48 more · PgUp PgDn
+ web-app   │    ○ recently updated · 3h ago · not running
+ api       │    ▶ unfinished · recap says your move
+ cli-tool  │    cli-tool · feat/limiter · 31 prompts
+ docs      │ recap: Release workflow written and dry-run on
+ ╌╌╌╌╌╌╌╌  │ a fork. Signing is undecided; the first tag is
+ 🗄️ archi… │ yours.
+           │ last: walk me through what it does before I tag
+           │ anything
+           │ reply: ↑ 3 lines above
+           │
+           │ 1. step 1 of the release, which does one thing
+           │ lines 4–5 of 56 · ↓ 51 more · PgUp PgDn
 
 === 80x24 ===
  projects  │ ↵ resume · ^r reply · ◆ 1 waiting on you · ? help · esc quit
@@ -23,7 +23,7 @@
  ⏸ open    │ 4/7 ‹3 ○▶ship the release workflow│○dark mode…│ +2›
  ◆ waiting │ ───────────────────────────────────────────────────────────────────
  ╌╌╌╌╌╌╌╌  │ ship the release workflow
- web-app   │    ○ recently updated · 3h ago · live status not observed
+ web-app   │    ○ recently updated · 3h ago · not running
  api       │    ▶ unfinished · recap says your move
  cli-tool  │    cli-tool · feat/limiter · 31 prompts
  docs      │    tokens in 2.1k · out 27.1k · cache w 129k · r 2.1M · 23K file
@@ -48,7 +48,7 @@
  ⏸ open        2   3  │ 4/7 ‹2 ◉refactor the…│○▶ship the release workflow│○dark mode…│ +2›
  ◆ waiting     1   1  │ ────────────────────────────────────────────────────────────────────────────────
  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │ ship the release workflow
- web-app       2   2  │    ○ recently updated · 3h ago · live status not observed
+ web-app       2   2  │    ○ recently updated · 3h ago · not running
  api           2   2  │    ▶ unfinished · recap says your move
  cli-tool      2   2  │    cli-tool · feat/limiter · 31 prompts
  docs          ·   1  │    tokens in 2.1k · out 27.1k · cache w 129k · r 2.1M · 23K file · auto-named
@@ -75,7 +75,7 @@
  ⏸ open         2   3  │ 4/7 ◆fix login…│●▶add rate…│◉refactor the…│○▶ship the release workflow│○dark mode…│○copilot triage flaky…│▶write onboarding…│
  ◆ waiting      1   1  │ ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │ ship the release workflow
- web-app        2   2  │    ○ recently updated · 3h ago · live status not observed   cli-tool · feat/limiter · 31 prompts
+ web-app        2   2  │    ○ recently updated · 3h ago · not running   cli-tool · feat/limiter · 31 prompts
  api            2   2  │    ▶ unfinished · recap says your move
  cli-tool       2   2  │    tokens in 2.1k · out 27.1k · cache w 129k · r 2.1M · 23K file · auto-named
  docs           ·   1  │      recap  Release workflow written and dry-run on a fork. Signing is undecided; the first tag is yours.
@@ -117,7 +117,7 @@
  ◆ waiting │ ─────────────────────────────────────
  ╌╌╌╌╌╌╌╌  │ ship the release workflow
  web-app   │    ○ recently updated · 3h ago
- api       │      live status not observed
+ api       │      not running
  cli-tool  │    ▶ unfinished
  docs      │      recap says your move
  ╌╌╌╌╌╌╌╌  │ reply: ↑ 2 lines above
@@ -127,12 +127,11 @@
 window too small (need 50x12)
 ⌂ everything · 4/7
 ○▶ship the release workflow
-○ recently updated · 3h ago
-  live status not observed
+○ recently updated · 3h ago · not running
 ◆ 1 waiting on you · ↑↓ ←→ · ↵ resume · ? help ·…
 === 80x11 ===
 window too small (need 50x12)
 ⌂ everything · 4/7
 ○▶ship the release workflow
-○ recently updated · 3h ago · live status not observed
+○ recently updated · 3h ago · not running
 ◆ 1 waiting on you · ↑↓ ←→ · ↵ resume · ? help · esc quit

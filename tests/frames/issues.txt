@@ -127,11 +127,11 @@
 window too small (need 50x12)
 ⌂ everything · 2/7
 ●▶add rate limiting to auth routes
-● active · 2m ago · live status not observed
+● active · 2m ago · not running
 ◆ 1 waiting on you · ↑↓ ←→ · ↵ resume · ? help ·…
 === 80x11 ===
 window too small (need 50x12)
 ⌂ everything · 2/7
 ●▶add rate limiting to auth routes
-● active · 2m ago · live status not observed
+● active · 2m ago · not running
 ◆ 1 waiting on you · ↑↓ ←→ · ↵ resume · ? help · esc quit

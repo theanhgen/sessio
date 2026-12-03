@@ -4,16 +4,16 @@
  ⏸ open    │ 5/7 ‹3 ○▶ship the…│○dark mode tokens│ +2›
  ◆ waiting │ ───────────────────────────────────────────────
  ╌╌╌╌╌╌╌╌  │ dark mode tokens
- web-app   │    ○ recently updated · 15h ago
- api       │      live status not observed
- cli-tool  │    web-app · main · 6 prompts
- docs      │    tokens in 2.4k · out 30.0k · cache w 140k ·…
- ╌╌╌╌╌╌╌╌  │ recap: Found the cause and fixed it; the tests
- 🗄️ archi… │ pass. Nothing left.
-           │ first: look at the failing test
+ web-app   │    ○ recently updated · 15h ago · not running
+ api       │    web-app · main · 6 prompts
+ cli-tool  │    tokens in 2.4k · out 30.0k · cache w 140k ·…
+ docs      │ recap: Found the cause and fixed it; the tests
+ ╌╌╌╌╌╌╌╌  │ pass. Nothing left.
+ 🗄️ archi… │ first: look at the failing test
            │ last: go ahead
            │ reply: Fixed. The test now passes on both
            │ platforms.
+           │
            │
            │
 
@@ -23,7 +23,7 @@
  ⏸ open    │ 5/7 ‹4 ○dark mode tokens│○copilot triage flaky…│ +1›
  ◆ waiting │ ───────────────────────────────────────────────────────────────────
  ╌╌╌╌╌╌╌╌  │ dark mode tokens
- web-app   │    ○ recently updated · 15h ago · live status not observed
+ web-app   │    ○ recently updated · 15h ago · not running
  api       │    web-app · main · 6 prompts
  cli-tool  │    tokens in 2.4k · out 30.0k · cache w 140k · r 2.3M · 29K file
  docs      │ recap: Found the cause and fixed it; the tests pass. Nothing left.
@@ -48,13 +48,13 @@
  ⏸ open        2   3  │ 5/7 ‹3 ○▶ship the…│○dark mode tokens│○copilot triage flaky…│ +1›
  ◆ waiting     1   1  │ ────────────────────────────────────────────────────────────────────────────────
  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │ dark mode tokens
- web-app       2   2  │    ○ recently updated · 15h ago · live status not observed
- api           2   2  │    web-app · main · 6 prompts
- cli-tool      2   2  │    tokens in 2.4k · out 30.0k · cache w 140k · r 2.3M · 29K file · auto-named
- docs          ·   1  │      recap  Found the cause and fixed it; the tests pass. Nothing left.
- ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │      first  look at the failing test
- 🗄️ archived   ·   1  │       last  go ahead
-                      │      reply  Fixed. The test now passes on both platforms.
+ web-app       2   2  │    ○ recently updated · 15h ago · not running   web-app · main · 6 prompts
+ api           2   2  │    tokens in 2.4k · out 30.0k · cache w 140k · r 2.3M · 29K file · auto-named
+ cli-tool      2   2  │      recap  Found the cause and fixed it; the tests pass. Nothing left.
+ docs          ·   1  │      first  look at the failing test
+ ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │       last  go ahead
+ 🗄️ archived   ·   1  │      reply  Fixed. The test now passes on both platforms.
+                      │
                       │
                       │
                       │
@@ -75,7 +75,7 @@
  ⏸ open         2   3  │ 5/7 ◆fix login…│●▶add rate…│◉refactor the…│○▶ship the…│○dark mode tokens│○copilot triage flaky…│▶write onboarding…│
  ◆ waiting      1   1  │ ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │ dark mode tokens
- web-app        2   2  │    ○ recently updated · 15h ago · live status not observed   web-app · main · 6 prompts
+ web-app        2   2  │    ○ recently updated · 15h ago · not running   web-app · main · 6 prompts
  api            2   2  │    tokens in 2.4k · out 30.0k · cache w 140k · r 2.3M · 29K file · auto-named
  cli-tool       2   2  │      recap  Found the cause and fixed it; the tests pass. Nothing left.
  docs           ·   1  │      first  look at the failing test
@@ -117,7 +117,7 @@
  ◆ waiting │ ─────────────────────────────────────
  ╌╌╌╌╌╌╌╌  │ dark mode tokens
  web-app   │    ○ recently updated · 15h ago
- api       │      live status not observed
+ api       │      not running
  cli-tool  │ recap: Found the cause and fixed it;
  docs      │ the tests pass. Nothing left.
  ╌╌╌╌╌╌╌╌  │ reply: Fixed. The test now passes on
@@ -127,12 +127,11 @@
 window too small (need 50x12)
 ⌂ everything · 5/7
 ○dark mode tokens
-○ recently updated · 15h ago
-  live status not observed
+○ recently updated · 15h ago · not running
 ◆ 1 waiting on you · ↑↓ ←→ · ↵ resume · ? help ·…
 === 80x11 ===
 window too small (need 50x12)
 ⌂ everything · 5/7
 ○dark mode tokens
-○ recently updated · 15h ago · live status not observed
+○ recently updated · 15h ago · not running
 ◆ 1 waiting on you · ↑↓ ←→ · ↵ resume · ? help · esc quit
