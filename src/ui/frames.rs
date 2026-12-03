@@ -12,12 +12,15 @@
 //! ```
 //!
 //! Nothing here touches the machine it runs on. The clock is pinned (`model::TEST_NOW`), and so
-//! are ripgrep, Ghostty and the `gh` issues answer (`pin::Env`). The sessions are built in memory:
-//! no transcript is read, and no `claude`, `copilot`, `rg`, `gh` or browser is started.
+//! are ripgrep, Ghostty and the `gh` issues answer (`pin::Env`). Sessions are synthetic; only the
+//! late-rename scene reads a fixture transcript. No `claude`, `copilot`, `rg`, `gh` or browser runs.
 
 use super::*;
 use crate::issues::{Issue, Status};
 use crate::parse::{OpenReason, Usage};
+
+#[path = "../../tests/support/late_rename.rs"]
+mod late_rename;
 
 /// The pinned clock: 2026-08-29, the demo's.
 const NOW: i64 = 1_788_000_000_000;
@@ -79,6 +82,7 @@ fn item(n: usize, s: &S) -> Item {
         branch: Some(if n.is_multiple_of(2) { "main" } else { "feat/limiter" }.into()),
         custom: None,
         ai: Some(s.name.into()),
+        tail_named: false,
         open: s.open.is_some(),
         open_reason: s.open,
         recap: recap.clone(),
@@ -255,6 +259,24 @@ type Scene = fn(usize, usize) -> App;
 /// Every scene, by the file its frames are kept in.
 fn scenes() -> Vec<(&'static str, Scene)> {
     vec![
+        ("late-rename", |_, _| {
+            static RENAMED: std::sync::OnceLock<Item> = std::sync::OnceLock::new();
+            let it = RENAMED.get_or_init(|| {
+                let root = std::env::temp_dir()
+                    .join(format!("sessio-frames-rename-{}", std::process::id()));
+                std::fs::create_dir(&root).unwrap();
+                late_rename::write(&root, "dddd4444-0000-4000-8000-000000000004");
+                let mut rows = discover::scan(&root);
+                rows[0].mtime = NOW - 60_000;
+                let mut items = model::load_settled(&rows, &[]);
+                std::fs::remove_dir_all(root).unwrap();
+                items.pop().unwrap()
+            });
+            let mut app = app_of(&[]);
+            app.items.push(it.clone());
+            app.tabs = app.tabs_now();
+            app
+        }),
         ("normal", |_, _| {
             let mut app = standard();
             select_session(&mut app, "dark mode tokens");

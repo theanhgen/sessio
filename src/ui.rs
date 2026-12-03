@@ -819,7 +819,7 @@ impl App {
     }
 }
 
-/// Detail overrides the head-derived title once it lands, as in `ensureDetail` at :500.
+/// A full read at the current mtime can refine the title from the list.
 fn apply_detail(it: &mut Item, d: Detail) {
     if d.custom.is_some() || d.ai.is_some() {
         let t = d.custom.clone().or_else(|| d.ai.clone());
@@ -1063,8 +1063,13 @@ fn absorb_items(app: &mut App, new_items: Vec<Item>) {
     // live session is written to every few seconds, and blanking it to `reading transcript…` on
     // each write would throw whoever is reading its reply back to the top.
     for it in &mut app.items {
-        if let Some((_, d)) = app.details.get(&it.key) {
-            apply_detail(it, d.clone());
+        if let Some((mtime, d)) = app.details.get(&it.key) {
+            if it.tail_named && *mtime != it.mtime {
+                // Keep the preview, but not its title: the fresh list may have seen a rename.
+                it.detail = Some(d.clone());
+            } else {
+                apply_detail(it, d.clone());
+            }
         }
     }
     // A session you archived but have since worked in again is not one you are done with.
@@ -3926,6 +3931,7 @@ mod tests {
             branch: Some("main".into()),
             custom: None,
             ai: None,
+            tail_named: false,
             open: n == 1,
             open_reason: None,
             recap: Some("Weighing a sidebar for the project tabs.".into()),
@@ -5592,6 +5598,34 @@ mod tests {
     }
 
     #[test]
+    fn a_refresh_keeps_a_known_rename_unless_the_tail_has_one() {
+        for (tail_named, listed, expected) in [
+            (false, "First pass", "Index review"),
+            (true, "Index audit", "Index audit"),
+        ] {
+            let mut app = reading("Cached reply");
+            let it = &app.items[0];
+            let mut detail = it.detail.clone().unwrap();
+            detail.custom = Some("Index review".into());
+            app.details.insert(it.key.clone(), (it.mtime, detail));
+
+            let mut fresh = it.clone();
+            fresh.mtime += 1_000;
+            fresh.detail = None;
+            fresh.tail_named = tail_named;
+            fresh.custom = Some(listed.into());
+            fresh.title = fresh.custom.clone();
+            fresh.name = listed.into();
+            absorb_items(&mut app, vec![fresh]);
+            assert_eq!(app.items[0].display_name(), expected);
+            assert_eq!(
+                app.items[0].detail.as_ref().unwrap().reply.as_deref(),
+                Some("Cached reply")
+            );
+        }
+    }
+
+    #[test]
     fn narrow_previews_lead_with_their_labels_and_wide_ones_line_them_up() {
         let mut app = reading(&numbered(5));
         assert_eq!(labels_for(body_width(&app, 80)), Labels::Inline, "80 columns is narrow");
@@ -6064,6 +6098,7 @@ pub mod demo {
             branch: Some(if n.is_multiple_of(3) { "main" } else { "feat/limiter" }.into()),
             custom: None,
             ai: Some(f.name.into()),
+            tail_named: false,
             open: f.open,
             open_reason: f.open.then_some(crate::parse::OpenReason::CallToAction),
             recap: recap.clone(),

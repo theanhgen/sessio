@@ -8,6 +8,9 @@ use std::time::{Duration, SystemTime};
 
 use serde_json::{json, Value};
 
+#[path = "support/late_rename.rs"]
+mod late_rename;
+
 const A: &str = "aaaa1111-0000-4000-8000-000000000001";
 const B: &str = "aaaa2222-0000-4000-8000-000000000002";
 const C: &str = "cccc3333-0000-4000-8000-000000000003";
@@ -242,6 +245,16 @@ fn find_ranks_titles_and_text_search_reads_the_bodies() {
     if sessio::search::rg_path().is_some() {
         assert_eq!(f.ids(&["find", "--json", "--text", "needle-in-body"]), [A]);
     }
+}
+
+#[test]
+fn ls_and_find_use_the_last_late_rename_without_opening_the_session() {
+    let f = Fixture::new("late-rename");
+    late_rename::write(&f.root.join("claude/projects"), D);
+
+    let rows = f.json(&["ls", "-p", "sample-index", "--json"]);
+    assert_eq!(rows[0]["title"], "Index audit");
+    assert_eq!(f.ids(&["find", "Index audit", "--json"]), [D]);
 }
 
 #[test]

@@ -59,6 +59,8 @@ Filters combine: `sessions ls --here --open --json`. `--archived` lists only arc
 - `source`: `claude` or `copilot` (GitHub Copilot CLI). A Copilot session's `transcript` is its
   `events.jsonl`, its `running` is always `null` (not detected), and it cannot be replied to or
   killed. `resume` works for both.
+- `title`: for Claude, `ls` and `find` prefer the last `/rename` in the final 64 KiB over an
+  early title or the first prompt. `show` also sees renames between the two reads.
 - `open_reason`: `your prompt got no reply`, `recap says your move`, `Claude asked / proposed next`
   (only for 3 days), `uncommitted changes` (the folder has git changes), or `null`.
 - `running` is `null` unless a `claude` process has the session open. Its `status` is `idle`,

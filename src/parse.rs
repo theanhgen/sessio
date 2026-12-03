@@ -57,6 +57,7 @@ impl OpenReason {
 
 #[derive(Debug, Default, Clone)]
 pub struct Tail {
+    pub custom: Option<String>,
     pub open: bool,
     pub reason: Option<OpenReason>,
     pub recap: Option<String>,
@@ -183,8 +184,7 @@ pub fn head(path: &Path) -> Head {
     h
 }
 
-/// Cheap tail read (last ~64KB) to tell whether a session is "open": who spoke last, and — if
-/// Claude — whether it ended on a question or proposal you didn't answer.
+/// Cheap tail read (last ~64KB) for the latest rename and whether the session is "open".
 pub fn tail(path: &Path) -> Tail {
     let mut t = Tail::default();
     let Ok(mut file) = File::open(path) else {
@@ -210,6 +210,16 @@ pub fn tail(path: &Path) -> Tail {
     // skipped, matching the JS try/catch.
     for chunk in raw.split(|b| *b == b'\n') {
         let line = line_str(chunk);
+        if line.contains("\"customTitle\"") {
+            if let Ok(o) = serde_json::from_str::<Value>(&line) {
+                if str_field(&o, "type") == Some("custom-title") {
+                    if let Some(title) = str_field(&o, "customTitle").filter(|t| !t.is_empty()) {
+                        t.custom = Some(sanitize(title));
+                    }
+                    continue;
+                }
+            }
+        }
         if line.contains("\"away_summary\"") {
             if let Ok(o) = serde_json::from_str::<Value>(&line) {
                 if let Some(text) = away_recap(&o) {
@@ -511,6 +521,16 @@ mod tests {
         path
     }
 
+    #[test]
+    fn a_title_that_names_an_event_is_still_a_title_in_both_reads() {
+        let line = serde_json::json!({"type":"custom-title","customTitle":"away_summary"});
+        let path = transcript("title-not-recap", &[line]);
+        let (listed, opened) = (tail(&path), detail(&path));
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(listed.custom.as_deref(), Some("away_summary"));
+        assert_eq!(opened.custom, listed.custom);
+    }
+
     fn prompt(text: &str) -> serde_json::Value {
         serde_json::json!({"type": "user", "promptSource": "typed", "message": {"content": text}})
     }
@@ -687,9 +707,9 @@ pub fn detail(path: &Path) -> Detail {
                 if let Some(text) = away_recap(&o) {
                     d.recap = Some(text);
                     d.recap_ts = str_field(&o, "timestamp").map(str::to_string);
+                    continue;
                 }
             }
-            continue;
         }
 
         if line.contains("-title\"") {

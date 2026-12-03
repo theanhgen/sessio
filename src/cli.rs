@@ -574,7 +574,7 @@ fn show(o: &Opts) -> Result<(), Fail> {
     let (w, i) = session(one_ref(o, "show")?)?;
     let it = &w.items[i];
     let d = model::read_detail(it.source, &it.file);
-    // The detail read has the latest title; the head read may only have the first.
+    // The full read also sees titles between the list's head and tail windows.
     let title = d.custom.as_deref().or(d.ai.as_deref()).unwrap_or(&it.name);
 
     if o.json {

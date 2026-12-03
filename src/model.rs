@@ -44,6 +44,8 @@ pub struct Item {
     pub branch: Option<String>,
     pub custom: Option<String>,
     pub ai: Option<String>,
+    /// A rename seen at the end of the file supersedes even a cached full read from before it.
+    pub tail_named: bool,
 
     pub open: bool,
     pub open_reason: Option<OpenReason>,
@@ -86,7 +88,7 @@ impl Item {
     pub fn prompt_count(&self) -> Option<usize> {
         self.detail.as_ref().map(|d| d.count)
     }
-    /// Detail overrides the head-derived title once it has been read.
+    /// Current detail can override the title from the bounded list reads.
     pub fn display_name(&self) -> &str {
         &self.name
     }
@@ -125,7 +127,9 @@ fn load_with(rows: &[Row], extra: &[PathBuf], settle: bool) -> Vec<Item> {
         .zip(parsed)
         .filter(|(_, (h, _))| h.first.is_some()) // skip empty (0-prompt) sessions
         .map(|(row, (head, tail))| {
-            let title = head.custom.clone().or_else(|| head.ai.clone());
+            let tail_named = tail.custom.is_some();
+            let custom = tail.custom.or(head.custom);
+            let title = custom.clone().or_else(|| head.ai.clone());
             let first = head.first.clone().unwrap_or_default();
             let name = title.clone().unwrap_or(first);
             let open = tail.open;
@@ -151,8 +155,9 @@ fn load_with(rows: &[Row], extra: &[PathBuf], settle: bool) -> Vec<Item> {
                 first_ts: head.first_ts,
                 cwd: head.cwd,
                 branch: head.branch,
-                custom: head.custom,
+                custom,
                 ai: head.ai,
+                tail_named,
                 open,
                 open_reason,
                 recap,
@@ -541,6 +546,7 @@ mod tests {
             branch: None,
             custom: None,
             ai: None,
+            tail_named: false,
             open: false,
             open_reason: None,
             recap: None,

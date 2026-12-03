@@ -262,7 +262,9 @@ Invariants:
   them). It leads with the position (`3/18`), grows outwards from the focused tab
   and shows `‹N` / `+N›` for hidden tabs, holding `MARKERS = 12` columns for them. The focused tab
   always fits: on a narrow strip its title is cut with `…`, never the tab. The status dot survives
-  at any width.
+  at any width. Before the preview loads, a Claude tab uses the last `/rename` in the final
+  64 KiB, then the early custom title, generated title or first prompt. A cached preview from
+  before a rename must not replace the new title on refresh.
 - **Key bar shedding**: hints drop from the highest priority number down until the bar fits (the
   flash no longer competes for it). A key that acts on the highlighted session (`←→`, `↵`, `^o`,
   `^r`, `^a`, `⇥`, `^t follow`, `^g`) is offered only while there is one, and `^r` only on a

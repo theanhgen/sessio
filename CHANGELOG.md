@@ -7,6 +7,8 @@
   work; ambiguous ones list qualified candidates. `ls` prints unambiguous abbreviations and
   JSON session rows add the full `ref`, with `--host` still separate for pulled copies.
   A matching id no longer gives a Copilot row a Claude session's process or reply state.
+- `ls`, `find` and the dashboard now pick up a Claude `/rename` in the last 64 KiB of a long
+  transcript without waiting for the preview. If that stretch has several renames, the last wins.
 
 ## 1.7.0 - 2026-11-11
 
