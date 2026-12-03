@@ -1,11 +1,11 @@
-//! Spotlight launchers for open sessions (macOS + Ghostty): `sessions spotlight install|sync|
+//! Spotlight launchers for open sessions (macOS, Rex or Ghostty): `sessions spotlight install|sync|
 //! uninstall|status`.
 //!
 //! `~/Sessions` holds one small app per running Claude Code session, named
 //! `<project> — <title>.app`, so Spotlight finds a session by its project or title words. Each
 //! app's executable is a copy of `sessio-focus`, which hands the session id to the helper app
 //! (`~/Applications/Sessio Focus.app`, kept running by launchd as `com.sessio.focus`); the helper
-//! focuses that session's Ghostty pane. How the two halves talk is in `src/bin/sessio-focus.rs`.
+//! focuses that session's pane. How the two halves talk is in `src/bin/sessio-focus.rs`.
 //!
 //! Only open sessions get a launcher, and `sync` removes the ones whose session has closed, so a
 //! search that finds nothing means nothing by that name is running. A hook keeps it current:
@@ -15,6 +15,8 @@ use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+use crate::rex::spotlight as rex;
 
 pub const LABEL: &str = "com.sessio.focus";
 const LAUNCHER_ID_PREFIX: &str = "com.sessio.launcher.";
@@ -341,7 +343,7 @@ pub fn install(p: &Paths, focus: &Path, open: &[Open]) -> Result<String, String>
     let synced = sync(p, open)?;
     Ok(format!(
         "installed {} and its LaunchAgent {LABEL}\n{synced}\n\
-         The first jump asks to let Sessio Focus control Ghostty: allow it. Keep the launchers \
+         The first Ghostty jump asks to let Sessio Focus control Ghostty: allow it. Keep the launchers \
          current from a SessionStart/Stop hook: `sessions spotlight sync`.",
         p.app.display()
     ))
@@ -362,8 +364,22 @@ pub fn uninstall(p: &Paths) -> Result<String, String> {
     Ok(format!("removed {}, its LaunchAgent and {removed} launchers", p.app.display()))
 }
 
-/// What `status` prints.
-pub fn status(p: &Paths) -> String {
+/// Try a verified Rex pane first. An unmatched pid still goes through Ghostty's tty lookup.
+pub fn focus_rex(pid: i32) -> Option<Result<(), String>> {
+    rex::focus(pid, rex::runner(), || {
+        let out = Command::new("/usr/bin/open")
+            .args(["-b", "com.superlogical.rex"])
+            .output()
+            .map_err(|e| e.to_string())?;
+        if out.status.success() {
+            Ok(())
+        } else {
+            Err(String::from_utf8_lossy(&out.stderr).trim().into())
+        }
+    })
+}
+
+fn install_status(p: &Paths) -> String {
     if !p.installed() {
         return "not installed — `sessions spotlight install` sets it up".into();
     }
@@ -379,6 +395,11 @@ pub fn status(p: &Paths) -> String {
         if running { "running" } else { "not running" },
         p.launchers.display()
     )
+}
+
+/// What `status` prints, including Rex diagnostics even before installation.
+pub fn status(p: &Paths) -> String {
+    format!("{}\n{}", install_status(p), rex::status(rex::runner()))
 }
 
 #[cfg(test)]

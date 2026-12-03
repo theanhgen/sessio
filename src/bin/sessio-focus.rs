@@ -1,4 +1,4 @@
-//! `sessio-focus`: jump from a Spotlight launcher to an open Claude Code session's Ghostty pane.
+//! `sessio-focus`: jump from a Spotlight launcher to an open Claude Code session's Rex or Ghostty pane.
 //! macOS only; set up with `sessions spotlight install`.
 //!
 //! One binary, two roles, picked by where it runs from:
@@ -8,9 +8,9 @@
 //!   own copy: LaunchServices treats bundles sharing one executable file as the same app, and
 //!   opening a second one then fails with -600.
 //! - **Helper** (`~/Applications/Sessio Focus.app`, kept running by launchd as `com.sessio.focus`):
-//!   finds the session's current tty from Claude Code's registry (`<claude-home>/sessions/<pid>.json`,
-//!   the pid's start time checked against `procStart` so a recycled pid is not trusted), and asks
-//!   Ghostty to focus that pane in-process. One app talks to Ghostty, so macOS asks for Automation
+//!   finds the session's pid and tty from Claude Code's registry (`<claude-home>/sessions/<pid>.json`,
+//!   the pid's start time checked against `procStart` so a recycled pid is not trusted). It tries
+//!   Rex by pid, then Ghostty by tty. One app talks to Ghostty, so macOS asks for Automation
 //!   permission once, not once per launcher. Launchers can't start it themselves: an `open` from a
 //!   launcher is held until the launcher has finished launching.
 //!
@@ -239,7 +239,7 @@ mod focus {
                 log(&format!("helper {} not open", id.chars().take(8).collect::<String>()));
                 "not open".into()
             }
-            Some((_, tty)) => match ghostty_focus(&tty) {
+            Some((pid, tty)) => match sessio::spotlight::focus_rex(pid).unwrap_or_else(|| ghostty_focus(&tty)) {
                 Ok(()) => format!("ok {tty}"),
                 Err(e) => {
                     log(&format!("helper focus {tty} failed: {e}"));

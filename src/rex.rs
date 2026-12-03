@@ -1,9 +1,12 @@
-//! Focus an already running Claude in this Rex session. Looking at another session's
-//! blocks would not help: server-side focus cannot select that session in Rex.app.
+//! Focus an already running Claude in Rex. The dashboard stays in its own session;
+//! the macOS Spotlight helper can also ask Rex.app to select another session.
 
 use serde_json::Value;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+
+#[cfg(any(target_os = "macos", test))]
+pub(crate) mod spotlight;
 
 pub(crate) fn inside() -> bool {
     std::env::var_os("REX_BLOCK").is_some()
