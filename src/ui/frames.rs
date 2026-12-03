@@ -76,7 +76,7 @@ fn item(n: usize, s: &S) -> Item {
         size: 8_000 + n as u64 * 5_300,
         dir: s.project.into(),
         source: s.source,
-        via_claude: false,
+        helper_via: None,
         rollout: None,
         first: Some(s.first.into()),
         first_ts: None,
@@ -499,7 +499,7 @@ fn scenes() -> Vec<(&'static str, Scene)> {
                     ..S::new("catalog", "Review samples", 20)
                 },
             ]);
-            app.items[0].via_claude = true;
+            app.items[0].helper_via = Some("claude");
             app.rebuild_tabs();
             select_tab(&mut app, HELPERS_TAB);
             app

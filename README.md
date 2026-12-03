@@ -122,8 +122,10 @@ sessio lists local sessions newest first, grouped by folder:
   prompt, reply and cumulative token counts when present. `find --text` searches rollout
   conversations, not instructions or reasoning. `↵` runs `codex resume <id>` in the recorded
   cwd; `^o` resumes in a new Ghostty window, and `^n` starts a fresh Claude there as usual.
-  A rollout whose `originator` is `Claude Code` is tagged `codex helper · via claude`. Browse
-  these runs in **`⚙ helpers`**, beside the archive, rather than in ordinary project tabs.
+  The **`⚙ helpers`** collection beside the archive holds Claude Code companion runs
+  (`codex helper · via claude`) and non-interactive `codex exec` runs (`codex helper · via exec`).
+  Only the exact `originator` values `Claude Code` and `codex_exec` mark helpers; `codex-tui`,
+  unknown and missing originators stay in ordinary project tabs.
   A full id/ref or `^f` text match can still surface one in `⌂ everything`. Archiving a helper
   moves it to the archive; unarchiving returns it to helpers. No parent session is inferred.
   Running detection, reply, follow, kill and digest activity are Claude-only. SQLite-only history is not read.
@@ -134,7 +136,7 @@ Missing sources are skipped. All three share the same 300-session browse cap.
 
 | Key | Action |
 |---|---|
-| `↑` / `↓` | switch project or collection, including `⚙ helpers` for Codex runs launched by Claude Code |
+| `↑` / `↓` | switch project or collection, including `⚙ helpers` for Codex companion and exec runs |
 | `←` / `→` | move between session tabs (`→` reveals more) |
 | type | filter the newest 300 by alias, title, project, first prompt, branch, cwd, source or exact ref, within the selected tab |
 | `^w` / `⌥⌫` | delete the last word of the query |
@@ -163,7 +165,7 @@ issues, `^o` and `^n` are dashboard-only). A bare `sessions` still opens the das
 sessions ls                        # recent sessions, newest first (20; -n 0 for all)
 sessions ls --here --open          # unfinished work in this folder's project
 sessions ls --waiting              # running sessions blocked on you
-sessions ls --helpers              # ordinary sessions and Codex companion runs
+sessions ls --helpers              # ordinary sessions and Codex companion/exec runs
 sessions find "login bug"          # same metadata search as typing in the dashboard
 sessions find "fix/login" --source codex  # look for a branch among Codex sessions
 sessions find --text ECONNRESET    # search inside every transcript (needs rg)

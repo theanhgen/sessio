@@ -230,7 +230,11 @@ pub fn head(file: &Path) -> Head {
                     .filter(|s| Path::new(s).is_absolute())
                     .and_then(valid_path);
                 h.branch = p["git"]["branch"].as_str().map(sanitize);
-                h.via_claude = p["originator"] == "Claude Code";
+                h.helper_via = match p["originator"].as_str() {
+                    Some("Claude Code") => Some("claude"),
+                    Some("codex_exec") => Some("exec"),
+                    _ => None,
+                };
             } else if let Some(("user", text)) = visible(o) {
                 h.first = Some(text);
                 h.first_ts = o["timestamp"].as_str().map(str::to_owned);

@@ -54,7 +54,7 @@ const PROJECT_MAX: usize = 20;
 pub fn usage() -> String {
     format!(
         "sessio {} — find and resume past Claude Code, Copilot CLI and Codex CLI sessions.
-Codex runs launched by Claude Code live in the ⚙ helpers collection, not the default tabs.
+Codex runs launched by Claude Code or `codex exec` live in ⚙ helpers, not the default tabs.
 Running detection, reply, follow and kill are Claude-only.
 
 USAGE:
@@ -1563,7 +1563,7 @@ fn session_json<'a>(w: &'a World, it: &'a Item, title: &'a str) -> SessionJson<'
         r#ref: it.reference(),
         host: discover::host(),
         source: it.source.as_str(),
-        via: it.via_claude.then_some("claude"),
+        via: it.helper_via,
         helper: it.is_helper(),
         title,
         alias: it.alias.as_deref(),

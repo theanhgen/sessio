@@ -715,6 +715,46 @@ fn codex_rollouts_list_once_and_show_visible_messages_and_latest_usage() {
 }
 
 #[test]
+fn only_known_codex_helper_originators_leave_default_browsing() {
+    let f = Fixture::new("codex-originators");
+    let mut expected = Vec::new();
+    for (n, (originator, via)) in [
+        (Some("Claude Code"), Some("claude")),
+        (Some("codex_exec"), Some("exec")),
+        (Some("codex-tui"), None),
+        (Some("future_runner"), None),
+        (None, None),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let id = format!("eeee0000-0000-4000-8000-{n:012}");
+        let mut meta = json!({"type":"session_meta","payload":{"id":id}});
+        if let Some(originator) = originator {
+            meta["payload"]["originator"] = json!(originator);
+        }
+        rollout(
+            &f,
+            "01",
+            &id,
+            &[meta, codex_message("user", "input_text", "Compare samples")],
+        );
+        expected.push((id, via));
+    }
+
+    let default = f.ids(&["ls", "--json"]);
+    let all = f.json(&["ls", "--source", "codex", "--json"]);
+    let rows = all.as_array().unwrap();
+    assert_eq!(rows.len(), expected.len());
+    for (id, via) in expected {
+        let row = rows.iter().find(|r| r["id"] == id).unwrap();
+        assert_eq!(default.contains(&id), via.is_none(), "{id}");
+        assert_eq!(row.get("via"), via.map(Value::from).as_ref(), "{id}");
+        assert_eq!(row.get("helper"), via.map(|_| json!(true)).as_ref(), "{id}");
+    }
+}
+
+#[test]
 fn helper_opt_ins_compose_with_source_project_and_archive_without_changing_direct_access() {
     let f = Fixture::new("helper-scope");
     let cwd = f.work("companion-only");
@@ -724,7 +764,7 @@ fn helper_opt_ins_compose_with_source_project_and_archive_without_changing_direc
         "01",
         D,
         &[
-            json!({"type":"session_meta","payload":{"id":D,"originator":"Claude Code","cwd":cwd}}),
+            json!({"type":"session_meta","payload":{"id":D,"originator":"codex_exec","cwd":cwd}}),
             codex_message("user", "input_text", "Compare samples"),
         ],
     );

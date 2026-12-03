@@ -2532,7 +2532,7 @@ fn tab_marks(app: &App, it: &Item, sel: Option<Style>) -> Vec<Span<'static>> {
 fn source_tag(it: &Item) -> Option<&'static str> {
     match it.source {
         Source::Claude => None,
-        Source::Codex if it.via_claude => Some("codex helper"),
+        Source::Codex if it.is_helper() => Some("codex helper"),
         source => Some(source.as_str()),
     }
 }
@@ -2695,8 +2695,11 @@ fn preview(
     let title = sanitize(it.display_name());
     let mut head = Vec::new();
     if let Some(tag) = source_tag(it) {
-        let via = if it.is_helper() { " · via claude" } else { "" };
-        head.push(Span::styled(format!("{tag}{via} "), theme::agent_tag()));
+        let label = match it.helper_via {
+            Some(via) => format!("{tag} · via {via} "),
+            None => format!("{tag} "),
+        };
+        head.push(Span::styled(label, theme::agent_tag()));
     }
     head.push(Span::styled(title, theme::accent()));
     lines.push(Line::from(head));
@@ -4120,7 +4123,7 @@ mod tests {
             size: 1024,
             dir: project.into(),
             source: Source::Claude,
-            via_claude: false,
+            helper_via: None,
             rollout: None,
             first: Some("first prompt".into()),
             first_ts: None,
@@ -5147,7 +5150,7 @@ mod tests {
         let mut app = fixture(&[ALL_TAB, "sample"]);
         app.items.truncate(2);
         app.items[0].source = Source::Codex;
-        app.items[0].via_claude = true;
+        app.items[0].helper_via = Some("exec");
         app.items[0].project = "helper-only".into();
         app.items[0].rebuild_hay();
         app.rebuild_tabs();
@@ -5164,7 +5167,9 @@ mod tests {
             files: vec![],
         });
         assert_eq!(app.view(), [0]);
-        assert!(frame(&mut app, 120, 26).join("\n").contains("codex helper"));
+        assert!(frame(&mut app, 120, 26)
+            .join("\n")
+            .contains("codex helper · via exec"));
         app.leave_text_search();
         assert!(app.view().is_empty());
         for q in [app.items[0].reference(), app.items[0].id.clone()] {
@@ -6438,7 +6443,7 @@ pub mod demo {
             size: 8_000 + (n as u64) * 5_300,
             dir: f.project.into(),
             source: f.source,
-            via_claude: false,
+            helper_via: None,
             rollout: None,
             first: Some(f.first.into()),
             first_ts: None,

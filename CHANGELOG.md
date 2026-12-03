@@ -2,8 +2,9 @@
 
 ## Unreleased
 
-- Codex runs launched by Claude Code now have their own `⚙ helpers` collection. `ls` and
-  `find` omit them by default; `--helpers` includes them alongside ordinary sessions.
+- Claude Code companion runs (`via claude`) and non-interactive `codex exec` runs (`via exec`)
+  now have their own `⚙ helpers` collection. `ls` and `find` omit them by default;
+  `--helpers` includes them alongside ordinary sessions.
   `--source codex`, an exact id/ref and full-text search also include matching helpers.
   Their JSON rows add `"helper": true`; `show`, `tail` and `resume` still take the same ref.
 - Claude background jobs now show their state on matching transcripts. A blocked job joins
@@ -25,7 +26,7 @@
   so that a burst of calls doesn't push the conversation out of view.
 - **Codex CLI sessions join the list.** Browse and search dated rollouts, see prompts, replies
   and token usage, and resume with `codex resume <id>` in the recorded folder. The dashboard
-  tags companion sessions `codex · via claude`. No SQLite dependency or writes to Codex's store.
+  tags helper runs by launcher. No SQLite dependency or writes to Codex's store.
 - **Target the right session when agents share an id.** `show`, `resume`, `reply`, `archive`,
   `unarchive` and `kill` accept `claude:<id>` and `copilot:<id>`. Unique bare prefixes still
   work; ambiguous ones list qualified candidates. `ls` prints unambiguous abbreviations and

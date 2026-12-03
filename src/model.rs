@@ -39,7 +39,7 @@ pub struct Item {
     /// Which agent wrote it: decides how it is read, resumed and tagged.
     pub source: Source,
     pub background: Option<crate::jobs::Background>,
-    pub via_claude: bool,
+    pub helper_via: Option<&'static str>,
     pub rollout: Option<Box<Detail>>,
 
     pub first: Option<String>,
@@ -76,7 +76,7 @@ impl Item {
     }
 
     pub fn is_helper(&self) -> bool {
-        self.source == Source::Codex && self.via_claude
+        self.helper_via.is_some()
     }
 
     pub fn matches_identity(&self, query: &str) -> bool {
@@ -225,7 +225,7 @@ fn load_with(rows: &[Row], extra: &[PathBuf], settle: bool, aliases: &Aliases) -
                     ),
                 },
                 source: row.source,
-                via_claude: head.via_claude,
+                helper_via: head.helper_via,
                 rollout: tail.rollout,
                 first: head.first,
                 first_ts: head.first_ts,
@@ -621,7 +621,7 @@ mod tests {
             size: 0,
             dir: project.into(),
             source: Source::Claude,
-            via_claude: false,
+            helper_via: None,
             rollout: None,
             first: Some("hi".into()),
             first_ts: None,

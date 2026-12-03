@@ -138,9 +138,9 @@ glyphs are pairwise distinct.
 | `⏸` | open | tab `⏸ open` | the collection of unfinished sessions | dim / selection |
 | `🗄` | archived | tab `🗄️ archived` (with U+FE0F: terminals draw `🗄` two cells wide, and only that form measures as two), preview line | hidden locally by `^a`; comes back when written to again | dim |
 | `⌂` | everything | tab `⌂ everything` | ordinary, non-archived sessions; an exact identity or full-text hit can also reveal a helper | dim / selection |
-| `⚙` | helpers | tab `⚙ helpers` | non-archived Codex runs launched by Claude Code | dim / selection |
+| `⚙` | helpers | tab `⚙ helpers` | non-archived Claude Code companion and `codex exec` runs | dim / selection |
 | `copilot` | — | tab and preview tag | written by GitHub Copilot CLI | agent tag |
-| `codex` | — | tab and preview tag | Codex rollout; `codex helper` for `session_meta.payload.originator == "Claude Code"` (the preview adds `· via claude`) | agent tag |
+| `codex` | — | tab and preview tag | Codex rollout; `codex helper` for companion or exec runs (preview adds `· via claude` or `· via exec`, respectively) | agent tag |
 | `stale` | stale | preview `◉ running · stale · idle Nd · pid · tty`, key bar `^k end-stale` | running but idle for more than 48 hours; `^k` can end it | dim |
 | `◌` | ended / follow paused | follow header | local Claude stopped, or the background job reports a non-running state; keep the last tail | attention |
 | `⏳` | sending | tab mark, preview `⏳ sending "…"`, pending feedback | a `^r` reply is on its way to this session | primary text |
@@ -376,14 +376,15 @@ only for a running Claude; the CLI neither follows nor attaches.
 
 Read only dated `$CODEX_HOME/sessions/YYYY/MM/DD/rollout-…-<uuid>.jsonl` files. One row per
 thread id, newest copy first; a later `session_index.jsonl` name wins. `session_meta` supplies
-the cwd and companion tag. Count visible `response_item` messages, not their `event_msg` echoes.
+the cwd and helper origin. Count visible `response_item` messages, not their `event_msg` echoes.
 The bounded tail supplies recent messages and usage before the selected row's full read lands.
 Use the last cumulative `token_count`, not the sum of snapshots: assign cached input to
 `cache_read`, the rest to `input`, and leave `cache_write` zero. Live status is unknown.
 
-**Helper is an origin, not a parent link.** Only `originator == "Claude Code"` marks a
-companion. Never infer ownership from a title, cwd or timestamp. Do not discover child files
-for this collection. The rollout keeps its Codex ref, transcript and resume command.
+**Helper is an origin, not a parent link.** Match `session_meta.payload.originator` exactly:
+`Claude Code` → `via: "claude"`; `codex_exec` → `via: "exec"`. `codex-tui` and unknown or
+missing origins are ordinary. Never infer ownership from a title, cwd or timestamp. Do not
+discover child files for this collection. The rollout keeps its Codex ref, transcript and resume command.
 
 **Why rollouts only (2026-12-03).** A read-only local check found 54 legacy and 165 paginated
 threads. All 219 had a matching readable rollout with user-role text. All 109 paginated threads
@@ -414,8 +415,7 @@ metadata. With `--source`, `find --text` greps only that agent's transcripts on 
 `ls` and metadata `find` exclude helpers before ranking or limiting. `--helpers` is additive;
 `--source codex`, an exact ref/id, and full-text hits also admit helpers, still subject to the
 other filters. CLI `find` loads an exact identity from the catalog even outside the browse cap.
-Plain list results mark `[helper]`; JSON keeps `via: "claude"` and adds `helper: true` only on
-helper rows.
+Plain list results mark `[helper]`; only helper rows have `via` and `helper: true` in JSON.
 
 | State | Query row | Session strip (empty list) | Advice under it |
 |---|---|---|---|

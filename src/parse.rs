@@ -20,7 +20,7 @@ pub(crate) const TAIL_WINDOW: u64 = 65536;
 
 #[derive(Debug, Default, Clone)]
 pub struct Head {
-    pub via_claude: bool,
+    pub helper_via: Option<&'static str>,
     pub first: Option<String>,
     pub first_ts: Option<String>,
     pub cwd: Option<String>,
