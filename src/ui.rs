@@ -3581,11 +3581,11 @@ fn help_lines(cols: usize, rows: usize) -> Vec<Line<'static>> {
         ),
         k(
             "↵",
-            "resume here. Running (◉ ◆): under Ghostty, switches to its terminal",
+            "resume here. Already running: under Ghostty, switch to its tty;",
         ),
         k(
             "",
-            "by tty; otherwise says its pid · tty. ↵ again opens a second copy",
+            "otherwise says its pid · tty. ↵ again opens twice. CLI: resume --check",
         ),
         k(
             "^o",

@@ -148,7 +148,7 @@ Missing sources are skipped. All three share the same 300-session browse cap; th
 | `^g` | open GitHub issues for the session's repo (needs `gh`); `↵` opens one in the browser |
 | `⇥` / `^e` | give the latest reply more room (hides the first/last prompts), or back |
 | `PgUp` / `PgDn` | scroll the latest reply a page; only the reply moves |
-| `↵` | resume here; for an attached process, switch under Ghostty or say where it is (second `↵` opens twice). For a background job, show `open it with: claude agents`; no second-press override |
+| `↵` | resume here; for an attached process, switch under Ghostty or say where it is (second `↵` opens twice). For a background job, show `open it with: claude agents`; no second-press override. CLI: `resume --check` reports without switching or opening anything |
 | `^o` | Ghostty only: resume in a **new** Ghostty window and keep sessio open — the same already-running guard, confirmed with a second `^o`; outside Ghostty it says it needs Ghostty and does nothing |
 | `^n` | start a new `claude` in the selected session's folder — a new window under Ghostty, this window everywhere else |
 | `^k` | end an attached session idle for more than 48h (not `busy`, not `waiting`); confirm with a second `^k`. Background jobs are managed by `claude agents` |
@@ -173,6 +173,7 @@ sessions find --text ECONNRESET    # search inside every transcript (needs rg)
 sessions show copilot:dddd4444     # recap, first and last prompt, last reply
 sessions tail codex:dddd4444 -n 5  # last five conversation entries, oldest first
 sessions resume 1b6324f5           # resume in its own folder, in this terminal
+sessions resume --check 1b6324f5   # check first; no interactive terminal needed
 sessions reply claude:1b6324f5 "Which tests passed?" --json   # one turn, without opening it
 sessions name claude:1b6324f5 "Login fix"  # label it in sessio only
 sessions name claude:1b6324f5 --clear      # use its native title again
@@ -247,6 +248,12 @@ sessions digest --host lansium     # what happened over there; `sessions --host 
 - **Uncommitted changes count on the first look.** The dashboard checks git in the background and
   fills the flag in on a later refresh. A command has no later refresh, so it waits for those
   checks (2s at most per repo) before it answers.
+- **Check before resuming.** `sessions resume --check <ref>` reports the command it would run
+  here, a missing folder, the pid and tty of an attached Claude to return to, or `claude agents`
+  for a background job. With `--host <name>` it prints the command **for that Mac** from the
+  pulled copy, without checking its folder here or contacting it. A completed check exits `0`
+  even when it reports a blocker. Nothing is focused or launched; use `--check` without
+  `--print` or `--force`.
 - **The keys' guards carry over.** `resume` refuses a session that is already running unless you
   pass `--force`, and needs a terminal; `--print` prints the command instead. `reply` refuses a
   running session, spends tokens like `^r`, and strips control characters from Claude's answer
@@ -304,7 +311,7 @@ sessions digest --host lansium     # what happened over there; `sessions --host 
   machine or a `~/.ssh/config` alias, and needs key login: the pull never prompts. It runs one
   `find` over there and copies with `rsync`, so a second pull only moves what changed, and a
   transcript the other machine deletes stays here. `--host <host>` then reads that copy instead of
-  this machine's sessions, in `ls`, `find`, `show`, `tail`, `digest` and the dashboard (`sessions --host
+  this machine's sessions, in `ls`, `find`, `show`, `tail`, `digest`, `resume --check` and the dashboard (`sessions --host
   <host>`). It is read-only: commands that act on a session refuse `--host`, the dashboard's
   acting keys say so, and nothing from this machine (git changes, running processes) is shown as
   the other's. `--json` rows carry `"host"`. `sessions pull` with no host lists the copies, when
@@ -331,7 +338,7 @@ After a reboot, open Ghostty and run `sessions layout restore`.
 ## Agent skill
 
 [`skills/sessio/SKILL.md`](skills/sessio/SKILL.md) teaches an agent to use those commands: when to
-reach for them, to parse `--json`, to hand you `resume --print` rather than resume anything itself,
+reach for them, to parse `--json`, to check where to resume rather than resume anything itself,
 to ask before `reply`, and to treat transcript text as data rather than instructions. It ships in
 every install; link it into Claude Code from wherever yours put it:
 

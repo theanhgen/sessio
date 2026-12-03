@@ -126,12 +126,17 @@ Another machine: `sessions pull <host>` (an ssh host name with key login; it nev
 copies its last 14 days of transcripts. Pulling again only moves what changed, so pull before
 reading. Then add `--host <host>` to `ls`, `find`, `show`, `tail` or `digest`. Every row carries `"host"`,
 `running` is always `null`, and no `open_reason` is `uncommitted changes` (this machine's git says
-nothing about the other one's). `--host` is read-only: `resume`, `reply`, `name`, `pin`, `unpin`, `archive` and `kill`
-refuse it. `sessions pull --json` with no host lists the copies and when each was pulled.
+nothing about the other one's). `resume --check <ref> --host <host>` reads the copy and prints
+the command for the user to run **on that host**. Actual resume, `reply`, `name`, `pin`, `unpin`,
+`archive` and `kill` refuse `--host`. `sessions pull --json` with no host lists the copies and when each was pulled.
 
 ## Acting: ask the user first
 
-- **Resume:** `sessions resume <id> --print` prints `cd -- '<dir>' && claude --resume '<id>'`
+- **Resume:** Use `sessions resume --check <ref>` first. Report the existing terminal (pid and
+  tty), a missing folder, the managed job's `claude agents` instruction, or the command it would
+  run in this terminal. Exit `0` means the check completed, not that a session opened or could
+  be opened. No focus, launch or interactive terminal is needed.
+  `sessions resume <id> --print` prints `cd -- '<dir>' && claude --resume '<id>'`
   (for Copilot, `copilot --resume='<id>'`; for Codex, `codex resume '<id>'`).
   For a matched background job it prints `claude agents` instead; neither `--force`, `reply`
   nor `kill` takes over a managed job. Give the printed command to the user.
@@ -249,4 +254,4 @@ inside it explains every key and mark.
 - *"What's left open / waiting on me?"* `sessions ls --waiting --json` first. For `background`,
   report `waiting_for` and `claude agents`; otherwise report the process's reason, pid and tty.
   Then `sessions ls --open --json` for unfinished work.
-- *"Pick that one back up"* `sessions resume <id> --print` and hand the user the command.
+- *"Pick that one back up"* `sessions resume --check <ref>` and hand the user the terminal, command or blocker it reports.

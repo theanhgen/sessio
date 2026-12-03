@@ -216,7 +216,7 @@ Verified against `handle_key` and `compose_key` in `src/ui.rs`.
 | `^r` | reply without opening (first press warns it spends tokens; Claude only; refused while running or while a reply to it is in flight; restores a failed reply's text). CLI: `sessions reply --json` returns the answer |
 | `⇥`, `^e` | give the latest reply more room (hide the first / last prompts), or back |
 | `PgUp` `PgDn` | scroll the latest reply a page (its window's height less one line); nothing else moves |
-| `↵` | resume here; on an attached session switch under Ghostty, else say where and require a second `↵`. Background: `open it with: claude agents`, never arm a second press |
+| `↵` | resume here; on an attached session switch under Ghostty, else say where and require a second `↵`. Background: `open it with: claude agents`, never arm a second press. CLI: `resume --check` reports the CLI guard (pid and tty), not a promise to switch |
 | `^o` | resume in a new Ghostty window, keeping sessio open (same running guard as `↵`) |
 | `^n` | new session in the highlighted session's folder (new window under Ghostty) |
 | `^t` | follow / unfollow a running Claude session's tail, read-only; `sessions tail <ref>` reads any source once |

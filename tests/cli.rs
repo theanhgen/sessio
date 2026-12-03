@@ -271,6 +271,10 @@ fn other_background_states_have_no_live_mark_and_cannot_be_resumed_or_signalled(
             .ok(&["show", id])
             .contains(&format!("{state} (background)")));
         assert_eq!(f.ok(&["resume", "--print", id]).trim(), "claude agents");
+        assert_eq!(
+            f.ok(&["resume", "--check", id]),
+            "background job — open it with: claude agents\n"
+        );
     }
     assert!(f.ids(&["ls", "--running", "--json"]).is_empty());
     for (args, reason) in [
@@ -1018,6 +1022,11 @@ fn codex_resume_uses_its_own_program_even_when_claude_has_the_same_id() {
     .unwrap();
     fs::set_permissions(fake.join("codex"), fs::Permissions::from_mode(0o755)).unwrap();
     let command = f.ok(&["resume", "--print", "codex:aaaa"]);
+    assert_eq!(
+        f.ok(&["resume", "--check", "codex:aaaa"]),
+        format!("would resume here:\n  {command}")
+    );
+    assert!(stderr(&f.run(&["resume", "--check", A])).contains("qualified"));
     let out = Command::new("/bin/sh")
         .args(["-c", &command])
         .env("PATH", &fake)
@@ -1753,6 +1762,10 @@ fn a_pulled_ref_resolves_only_in_the_named_copy() {
     assert_eq!(local["alias"], "Local notebook");
     assert!(local.get("host").is_none());
     assert_ne!(local["first_prompt"], copy["first_prompt"]);
+    assert_eq!(
+        f.ok(&["resume", "--host", "sample-peer", "--check", &reference]),
+        format!("pulled copy — run on sample-peer:\n  cd -- '/sample/project' && claude --resume '{A}'\n")
+    );
     let tail = f.json(&["tail", &reference, "--host", "sample-peer", "--json"]);
     assert_eq!(tail["ref"], reference);
     assert_eq!(tail["host"], "sample-peer");
@@ -1977,6 +1990,65 @@ fn resume_prints_the_command_and_needs_a_terminal_to_run_it() {
 }
 
 #[test]
+fn resume_check_reports_the_folder_without_launching_or_maintaining_the_archive() {
+    let f = Fixture::new("resume-check");
+    let state = f.root.join("claude/.sessio");
+    fs::create_dir_all(&state).unwrap();
+    let archive = state.join("archived.json");
+    let legacy = json!([A]).to_string();
+    fs::write(&archive, &legacy).unwrap();
+
+    let cwd = f.work("notebook's folder");
+    fs::create_dir(&cwd).unwrap();
+    f.transcript(D, &cwd, 60, &[user("sample", &cwd, "2026-01-01T10:00:00Z")]);
+    let check = f
+        .cmd(&["resume", "--check", D])
+        .env("PATH", f.fake_claude("touch was-launched; exit 99"))
+        .output()
+        .unwrap();
+    assert!(check.status.success() && check.stderr.is_empty());
+    assert_eq!(
+        String::from_utf8(check.stdout).unwrap(),
+        format!(
+            "would resume here:\n  cd -- '{}/notebook'\\''s folder' && claude --resume '{D}'\n",
+            cwd.parent().unwrap().display()
+        )
+    );
+    assert!(!cwd.join("was-launched").exists());
+    assert_eq!(fs::read_to_string(archive).unwrap(), legacy);
+
+    fs::remove_dir(&cwd).unwrap();
+    assert_eq!(
+        f.ok(&["resume", "--check", D]),
+        format!("cannot resume: folder gone: {}\n", cwd.display())
+    );
+    let mut decoy = Decoy::start(&f, D, "busy");
+    let guard = f.ok(&["resume", D, "--check"]);
+    assert!(guard.contains(&format!("already running (pid {}", decoy.child.id())));
+    assert!(guard.contains("busy") && guard.contains("go to that window"));
+    assert!(decoy.running());
+}
+
+#[test]
+fn resume_check_distinguishes_an_unrecorded_cwd_from_a_missing_folder() {
+    let f = Fixture::new("resume-check-no-cwd");
+    f.copilot(
+        D,
+        "",
+        60,
+        &[cp_event(
+            "user.message",
+            json!({"content":"sample"}),
+            "2026-01-01T10:00:00Z",
+        )],
+    );
+    assert_eq!(
+        f.ok(&["resume", "copilot:dddd", "--check"]),
+        format!("would resume here in the current folder (no folder recorded):\n  cd -- '.' && copilot --resume='{D}'\n")
+    );
+}
+
+#[test]
 fn a_wrong_command_line_exits_2() {
     let f = Fixture::new("usage");
     for args in [
@@ -1987,6 +2059,8 @@ fn a_wrong_command_line_exits_2() {
         &["show", "a", "b"],
         &["find"],
         &["reply", "aaaa1"],
+        &["resume", "--check", "--force", A],
+        &["resume", "--check", "--print", A],
         &["archive"],
         &["ls", "--here", "-p", "alpha"],
         &["kill"],

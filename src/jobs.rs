@@ -150,7 +150,8 @@ impl Cache {
     }
 }
 
-fn snapshot(rows: Option<&[Row]>) -> HashMap<String, Background> {
+/// Match fresh jobs against an existing catalog, or discover local transcripts if needed.
+pub fn snapshot(rows: Option<&[Row]>) -> HashMap<String, Background> {
     if discover::host().is_some() || std::env::var_os("SESSIO_AGENTS").is_some_and(|v| v == "0") {
         return HashMap::new();
     }

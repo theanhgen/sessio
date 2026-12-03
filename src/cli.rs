@@ -81,6 +81,8 @@ USAGE:
   sessions resume <ref>             resume it in its own folder, in this terminal
            [--print]                  print the command instead of running it
            [--force]                  resume even though it is already running
+  sessions resume --check <ref>     report where to resume without opening anything;
+           [--host <name>]            for a pulled copy, print the command for that host
   sessions reply <ref> <message>    send one turn without opening it (spends tokens;
                                     `-` reads the message from stdin; Claude only)
            [--json]                   ref, outcome (answered or unknown), and answer;
@@ -122,7 +124,7 @@ FILTERS (ls, find):
   -n, --limit <N>        default {DEFAULT_LIMIT}, 0 for all
   --json                 one JSON array, for scripts and agents
   --host <name>          read a pulled machine instead of this one (ls, find,
-                         show, tail, digest and the dashboard); read-only
+                         show, tail, digest, resume --check and the dashboard); read-only
 
 A <ref> is claude:<id>, copilot:<id> or codex:<id>. A unique id or prefix also works.
 ls prints a safe abbreviation; JSON rows give the full ref. For a pulled row,
@@ -242,6 +244,7 @@ struct Opts {
     text: bool,
     force: bool,
     print: bool,
+    check: bool,
     clear: bool,
     auto: bool,
     help: bool,
@@ -280,7 +283,7 @@ fn flags_for(cmd: &str) -> Vec<&'static str> {
         "reply" | "kill" => vec!["--json"],
         "name" => vec!["--clear"],
         "layout" => vec!["--json", "--auto"],
-        "resume" => vec!["--force", "--print"],
+        "resume" => vec!["--force", "--print", "--check", "--host"],
         _ => vec![],
     }
 }
@@ -311,9 +314,9 @@ fn parse(cmd: &str, raw: &[String]) -> Result<Opts, Fail> {
             "-n" => "--limit",
             n => n,
         };
-        if flag == "--host" && !HOST_COMMANDS.contains(&cmd) && cmd != "help" {
+        if flag == "--host" && !HOST_COMMANDS.contains(&cmd) && cmd != "help" && cmd != "resume" {
             return Err(usage_err(format!(
-                "{cmd} acts on this machine's sessions; --host only reads (ls, find, show, tail, digest)"
+                "{cmd} acts on this machine's sessions; --host only reads (ls, find, show, tail, digest, resume --check)"
             )));
         }
         if !allowed.contains(&flag) {
@@ -358,6 +361,7 @@ fn parse(cmd: &str, raw: &[String]) -> Result<Opts, Fail> {
             "--text" => o.text = true,
             "--force" => o.force = true,
             "--print" => o.print = true,
+            "--check" => o.check = true,
             "--clear" => o.clear = true,
             "--auto" => o.auto = true,
             "--host" => o.host = Some(value),
@@ -365,6 +369,14 @@ fn parse(cmd: &str, raw: &[String]) -> Result<Opts, Fail> {
             "--days" => o.days = Some(value.parse().map_err(|_| usage_err("--days takes a number"))?),
             _ => unreachable!("every allowed flag is handled"),
         }
+    }
+    if cmd == "resume" && o.host.is_some() && !o.check {
+        return Err(usage_err(
+            "resume --host only reads a pulled copy with --check",
+        ));
+    }
+    if o.check && (o.print || o.force) {
+        return Err(usage_err("use --check without --print or --force"));
     }
     if o.pinned && o.host.is_some() {
         return Err(usage_err(
@@ -1293,18 +1305,49 @@ fn local_time(ms: i64, now: i64) -> String {
 // ---------- resume / reply / archive ----------
 
 fn resume_cmd(o: &Opts) -> Result<(), Fail> {
-    let (w, i) = session(one_ref(o, "resume")?)?;
-    let it = &w.items[i];
-    if it.background.is_some() {
+    let arg = one_ref(o, "resume")?;
+    let catalog = Catalog::scan();
+    let row = catalog.resolve(arg)?;
+    // A preflight needs just this transcript, not the dashboard load (which refreshes git
+    // and may migrate or release an archive entry). Use the same target for the real resume.
+    let head = match row.source {
+        Source::Claude => parse::head(&row.file),
+        Source::Copilot => sessio::copilot::head(&row.file),
+        Source::Codex => sessio::codex::head(&row.file),
+    };
+    if head.first.is_none() && row.source != Source::Codex {
+        return Err(err(format!(
+            "session {} has no prompts in it",
+            row.source.qualified(&row.id)
+        )));
+    }
+    let cwd = head.cwd.as_deref().map(Path::new);
+    let manual = resume::manual_command(cwd, row.source, &row.id);
+    if o.check && row.id.chars().any(char::is_control) {
+        return Err(err(
+            "cannot print a resume command for an id containing control characters",
+        ));
+    }
+    if let Some(host) = &o.host {
+        // Parsing admits --host only in check mode. Its cwd and processes belong to that host.
+        out(&format!("pulled copy — run on {host}:\n  {manual}\n"));
+        return Ok(());
+    }
+    if row.source == Source::Claude
+        && sessio::jobs::snapshot(Some(&catalog.rows)).contains_key(&row.id)
+    {
+        if o.check {
+            out(&format!("background job — {}\n", sessio::jobs::OPEN));
+            return Ok(());
+        }
         if o.print {
             out("claude agents\n");
             return Ok(());
         }
         return Err(err(sessio::jobs::OPEN));
     }
-    let cwd = it.cwd.as_deref().map(Path::new);
-    let manual = resume::manual_command(cwd, it.source, &it.id);
-    let running = it.live(&w.live);
+    let live = (row.source == Source::Claude).then(sessio::live::scan);
+    let running = live.as_ref().and_then(|l| l.get(&row.id));
 
     if o.print {
         if let Some(l) = running {
@@ -1315,18 +1358,40 @@ fn resume_cmd(o: &Opts) -> Result<(), Fail> {
     }
     // The dashboard's guard: a second `claude` on the same transcript and both append to it.
     if let (Some(l), false) = (running, o.force) {
-        return Err(err(format!(
+        let guard = format!(
             "already running ({}) — go to that window, or pass --force to open it twice",
             ui::running_where(l)
-        )));
+        );
+        if o.check {
+            out(&format!("{}\n", sanitize(&guard)));
+            return Ok(());
+        }
+        return Err(err(guard));
+    }
+    if o.check {
+        let advice = match cwd {
+            Some(dir) => match dir.metadata() {
+                Ok(m) if m.is_dir() => format!("would resume here:\n  {manual}"),
+                Ok(_) => format!("cannot resume: not a folder: {}", dir.display()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    format!("cannot resume: folder gone: {}", dir.display())
+                }
+                Err(e) => format!("cannot check folder {}: {e}", dir.display()),
+            },
+            None => {
+                format!("would resume here in the current folder (no folder recorded):\n  {manual}")
+            }
+        };
+        out(&format!("{advice}\n"));
+        return Ok(());
     }
     if !(std::io::stdin().is_terminal() && std::io::stdout().is_terminal()) {
         return Err(err(format!("resume needs an interactive terminal. Run it yourself:\n  {manual}")));
     }
-    let e = resume::resume_in_place(cwd, &resume::resume_argv(it.source, &it.id)); // returns only on failure
+    let e = resume::resume_in_place(cwd, &resume::resume_argv(row.source, &row.id)); // returns only on failure
     Err(err(format!(
         "couldn't launch {} ({e}). Run it yourself:\n  {manual}",
-        resume::program(it.source)
+        resume::program(row.source)
     )))
 }
 
