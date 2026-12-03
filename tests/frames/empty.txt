@@ -2,8 +2,8 @@
  projects  │ type · ? help · esc quit
  ⌂ everyt… │ 🔍 ▏  type to filter
            │   no sessions yet
-           │   sessio reads Claude Code (~/.claude/projects…
-           │   Start claude or copilot in a folder; it show…
+           │   Run `sessions doctor` to check the history r…
+           │   Start a session with claude, copilot, codex…
            │
            │
            │
@@ -21,8 +21,8 @@
  projects  │ type · ^f search-in-text · ? help · esc quit · live
  ⌂ everyt… │ 🔍 ▏  type to filter
            │   no sessions yet
-           │   sessio reads Claude Code (~/.claude/projects) and Copilot CLI (~…
-           │   Start claude or copilot in a folder; it shows up here within 2s.
+           │   Run `sessions doctor` to check the history roots and agent comma…
+           │   Start a session with claude, copilot, codex or agy, then send a…
            │
            │
            │
@@ -46,8 +46,8 @@
  ↑↓ projects 24h all  │ type · ^f search-in-text · ? help · esc quit · live
  ⌂ everything  ·   0  │ 🔍 ▏  type to filter
                       │   no sessions yet
-                      │   sessio reads Claude Code (~/.claude/projects) and Copilot CLI (~/.copilot).
-                      │   Start claude or copilot in a folder; it shows up here within 2s.
+                      │   Run `sessions doctor` to check the history roots and agent commands.
+                      │   Start a session with claude, copilot, codex or agy, then send a prompt.
                       │
                       │
                       │
@@ -73,8 +73,8 @@
  ↑↓ projects  24h all  │ type · ^f search-in-text · ? help · esc quit · live
  ⌂ everything   ·   0  │ 🔍 ▏  type to filter
                        │   no sessions yet
-                       │   sessio reads Claude Code (~/.claude/projects) and Copilot CLI (~/.copilot).
-                       │   Start claude or copilot in a folder; it shows up here within 2s.
+                       │   Run `sessions doctor` to check the history roots and agent commands.
+                       │   Start a session with claude, copilot, codex or agy, then send a prompt.
                        │
                        │
                        │
@@ -114,8 +114,8 @@
  projects  │ type · ? help · esc quit
  ⌂ everyt… │ 🔍 ▏  type to filter
            │   no sessions yet
-           │   sessio reads Claude Code (~/.claud…
-           │   Start claude or copilot in a folde…
+           │   Run `sessions doctor` to check the…
+           │   Start a session with claude, copil…
            │
            │
            │

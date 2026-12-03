@@ -1,5 +1,64 @@
 # Changelog
 
+## Unreleased
+
+- Inside Rex, `↵` switches to a pane in the same Rex session when its process information
+  confirms the attached Claude's pid. Otherwise sessio keeps the existing second-Enter guard.
+- Session rows show recorded models when known and distinguish a host's last successful pull
+  from transcript age. `sessions doctor [--json]` explains local history and command availability;
+  empty lists suggest a next step.
+- Browse Antigravity CLI conversations with `ls --source agy`, search their titles and previews
+  with `find`, and resume with `agy --conversation <id>`. `show` displays the saved summary,
+  even without a body file. These local, read-only rows add `summary_only: true` to JSON;
+  `find --text` matches saved titles and previews, never bodies. Untitled agy runs join
+  Codex companions in `⚙ helpers`: up to 300 helpers are browsable **in addition to**
+  the newest 300 ordinary sessions. `--source agy`, `--helpers`, exact refs and text
+  hits include them. They have no transcript tail or live status.
+- `sessions resume --check <ref>` reports where to resume without opening anything: here, in an
+  existing terminal, or through `claude agents`. It flags a missing folder; with `--host` it
+  prints the command to run on the other Mac. Add `--json` for a machine-readable verdict.
+  Missing, non-directory or unreadable local folders exit `1` and still print the report.
+- `✦` marks a new assistant reply since you last previewed a local session, even across dashboard
+  restarts. Session JSON rows add `new_reply`; CLI reads report it without marking anything seen.
+- `sessions pin <ref>` bookmarks a local session without starting it. `ls --pinned` and the
+  dashboard's `★ pinned` collection find it past the newest 300 sessions. Archive hides a
+  bookmark; only `unpin` removes it. Session JSON rows add `pinned`.
+- `sessions ls --repo` lists sessions across the current local Git repo's worktrees, including
+  their subfolders, without mixing in separate clones. JSON rows add `git_common_dir` and
+  `worktree_root` alongside the recorded `cwd`. Pulled copies are not probed.
+- Claude Code companion runs (`via claude`) and non-interactive `codex exec` runs (`via exec`)
+  now have their own `⚙ helpers` collection. `ls` and `find` omit them by default;
+  `--helpers` includes them alongside ordinary sessions.
+  `--source codex`, an exact id/ref and full-text search also include matching helpers.
+  Their JSON rows add `"helper": true`; `show`, `tail` and `resume` still take the same ref.
+- Claude background jobs now show their state on matching transcripts. A blocked job joins
+  `◆ waiting` with its question; `↵` points to `claude agents` instead of starting another
+  worker. Reports older than seven days or superseded by a transcript write are ignored.
+  `SESSIO_AGENTS=0` disables job detection. JSON rows add `background` only when observed.
+- `find` and the dashboard filter now match branch, working directory and source. A complete
+  id or `source:id` ranks first, then an exact alias. `ls` and `find` accept `--source claude`,
+  `copilot` or `codex`; `find --text` can search just that agent's transcripts.
+- `sessions name <ref> "label"` sets a private alias; `sessions name <ref> --clear` removes it.
+  The dashboard and `find` match both the alias and the native title. JSON session rows add
+  `alias` without changing `title`, and the agent's own files stay untouched.
+- `sessions reply --json <ref> "<message>"` returns the full session ref and the answer from
+  one Claude turn. If Claude started but the answer was lost, the outcome is `unknown`: inspect
+  `sessions tail <ref>` before considering another send. sessio never retries the turn for you.
+- `sessions tail <ref> [-n N] [--json]` shows the last conversation entries with speakers and
+  event times. It reads backward as needed, up to 16 MiB, for Claude, Copilot, Codex or a pulled Claude
+  copy (`--host`), without attaching to a process. Consecutive tool calls count as one entry
+  so that a burst of calls doesn't push the conversation out of view.
+- **Codex CLI sessions join the list.** Browse and search dated rollouts, see prompts, replies
+  and token usage, and resume with `codex resume <id>` in the recorded folder. The dashboard
+  tags helper runs by launcher. No SQLite dependency or writes to Codex's store.
+- **Target the right session when agents share an id.** `show`, `resume`, `reply`, `archive`,
+  `unarchive` and `kill` accept `claude:<id>` and `copilot:<id>`. Unique bare prefixes still
+  work; ambiguous ones list qualified candidates. `ls` prints unambiguous abbreviations and
+  JSON session rows add the full `ref`, with `--host` still separate for pulled copies.
+  A matching id no longer gives a Copilot row a Claude session's process or reply state.
+- `ls`, `find` and the dashboard now pick up a Claude `/rename` in the last 64 KiB of a long
+  transcript without waiting for the preview. If that stretch has several renames, the last wins.
+
 ## 1.7.0 - 2026-11-11
 
 ### Added

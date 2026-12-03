@@ -91,10 +91,12 @@ def make_home():
             fh.write("".join(json.dumps(line, ensure_ascii=False, separators=(",", ":")) + "\n" for line in lines))
         os.utime(f, (now - age, now - age))
     os.makedirs(os.path.join(HOME, ".copilot"), exist_ok=True)
+    # This copy has the same ids as the local sessions, including the waiting decoy.
+    shutil.copytree(projects, os.path.join(HOME, ".claude", ".sessio", "hosts", "sample", "projects"))
 
     bindir = os.path.join(root, "stubs")
     os.makedirs(bindir)
-    for name in ["claude", "copilot", "gh", "git", "open", "xdg-open", "osascript", "notify-send"]:
+    for name in ["claude", "copilot", "codex", "agy", "gh", "git", "open", "xdg-open", "osascript", "notify-send"]:
         write_stub(bindir, name)
 
     # One running session, stopped on a question: `sleep` behind a symlink named `claude` (a
@@ -127,11 +129,11 @@ def make_home():
 
 
 class Session:
-    def __init__(self, cols, rows):
+    def __init__(self, cols, rows, args=()):
         primary, secondary = pty.openpty()
         fcntl.ioctl(secondary, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
         self.proc = subprocess.Popen(
-            [BIN], stdin=secondary, stdout=secondary, stderr=secondary,
+            [BIN, *args], stdin=secondary, stdout=secondary, stderr=secondary,
             close_fds=True, preexec_fn=os.setsid, env=ENV, cwd=HOME,
         )
         os.close(secondary)
@@ -233,12 +235,12 @@ def render(raw, cols, rows):
     return ["".join(x).rstrip() for x in screen]
 
 
-def run_case(cols, rows, keys, label, quits_itself=False, expect=()):
+def run_case(cols, rows, keys, label, quits_itself=False, expect=(), args=()):
     """`expect`: each entry is a string, or a tuple of alternatives, that the screen must show
     after the keys (the whole output is searched, so a message that has since expired counts)."""
     print(f"[{label}] {cols}x{rows}")
     failures = []
-    s = Session(cols, rows)
+    s = Session(cols, rows, args)
     try:
         first = s.first_paint()
         check(len(first) > 0, "paints an initial frame", failures)
@@ -335,6 +337,8 @@ CASES = [
      ["⌂ everyt", "web-app"]),
     (104, 26, [], "a running session waiting on you is announced", False,
      ["◆ waiting", "waiting on you"]),
+    (80, 24, [ctrl("t")], "a pulled Claude session has no local detector", False,
+     ["ago · status unknown", "status unknown on a pulled copy"], ["--host", "sample"]),
     (80, 24, [b"?", b"x"], "help overlay opens and any key closes", False,
      ["keys and marks"]),
     (80, 24, [b"\t", b"\t", ctrl("e")], "expand / collapse reply", False, []),

@@ -209,18 +209,44 @@ fn even(mut parts: Vec<Node>, dir: Dir) -> Node {
     }
     let k = parts.len();
     let first = parts.remove(0);
-    Node::Split { dir, ratio: 1.0 / k as f64, a: Box::new(first), b: Box::new(even(parts, dir)) }
+    Node::Split {
+        dir,
+        ratio: 1.0 / k as f64,
+        a: Box::new(first),
+        b: Box::new(even(parts, dir)),
+    }
+}
+
+/// The same reason for leaving a saved pane as a shell, in both `show` and `restore`.
+pub fn resume_guard() -> impl Fn(&str) -> Option<&'static str> {
+    let live = crate::live::scan();
+    let jobs = crate::jobs::local_snapshot();
+    move |id| {
+        if jobs.contains_key(id) {
+            Some(crate::jobs::MANAGED)
+        } else {
+            live.contains_key(id).then_some("running now")
+        }
+    }
 }
 
 /// The tree as indented text, one line per split and per pane.
-pub fn describe(node: &Node, panes: &[Pane], live: &dyn Fn(&str) -> bool, indent: &str, out: &mut String) {
+pub fn describe(
+    node: &Node,
+    panes: &[Pane],
+    live: &dyn Fn(&str) -> Option<&'static str>,
+    indent: &str,
+    out: &mut String,
+) {
     match node {
         Node::Leaf(i) => {
             let p = &panes[*i];
             let folder = Path::new(&p.cwd).file_name().map(|f| f.to_string_lossy()).unwrap_or_default();
             let what = match &p.session {
-                Some(id) if live(id) => format!("{} (running now; opens as a shell)", &id[..8.min(id.len())]),
-                Some(id) => format!("claude {}", &id[..8.min(id.len())]),
+                Some(id) => match live(id) {
+                    Some(why) => format!("{} ({why}; opens as a shell)", &id[..8.min(id.len())]),
+                    None => format!("claude {}", &id[..8.min(id.len())]),
+                },
                 None => "shell".to_string(),
             };
             out.push_str(&format!("{indent}{folder}  {what}\n"));
@@ -1225,12 +1251,16 @@ end run"#,
         for f in std::iter::once(default.as_path()).chain((lock_file(file) != lock_file(&default)).then_some(file)) {
             _locks.push(match Lock::take(f, true) {
                 Ok(lock) => lock,
-                Err(LockError::Busy) => return Err("a layout save is running; try again in a moment".into()),
-                Err(LockError::Io(why)) => return Err(format!("couldn't take the save lock: {why}")),
+                Err(LockError::Busy) => {
+                    return Err("a layout save is running; try again in a moment".into())
+                }
+                Err(LockError::Io(why)) => {
+                    return Err(format!("couldn't take the save lock: {why}"))
+                }
             });
         }
-        let live = crate::live::scan();
-        let running = |p: &Pane| p.session.as_ref().is_some_and(|id| live.contains_key(id));
+        let guard = super::resume_guard();
+        let running = |p: &Pane| p.session.as_deref().and_then(&guard).is_some();
         let ax = ghostty_pid().and_then(Ax::new);
         let mut report = Vec::new();
         let (mut resumed, mut skipped) = (0, 0);
@@ -1280,12 +1310,15 @@ end run"#,
                 build(&tree, &term, &mut Vec::new(), &mut b)?;
                 misses.extend(b.misses.into_iter().map(|m| format!("tab {}: {m}", ti + 1)));
                 for p in &t.panes {
-                    match (&p.session, running(p)) {
-                        (Some(id), true) => {
+                    match (&p.session, p.session.as_deref().and_then(&guard)) {
+                        (Some(id), Some(why)) => {
                             skipped += 1;
-                            misses.push(format!("{} is already running; opened a shell in its place", &id[..8.min(id.len())]));
+                            misses.push(format!(
+                                "{}: {why}; opened a shell in its place",
+                                &id[..8.min(id.len())]
+                            ));
                         }
-                        (Some(_), false) => resumed += 1,
+                        (Some(_), None) => resumed += 1,
                         _ => {}
                     }
                 }
@@ -1299,7 +1332,11 @@ end run"#,
         }
         report.push(format!(
             "resumed {resumed} sessions{}",
-            if skipped > 0 { format!(", {skipped} already running") } else { String::new() }
+            if skipped > 0 {
+                format!(", {skipped} opened as shells")
+            } else {
+                String::new()
+            }
         ));
         report.extend(close_leftovers(&made));
         if let Some(home) = home {

@@ -1,5 +1,8 @@
 //! Filtering and ranking. Ports `fuzzyScore` (bin/sessio.mjs:460) and `view()` (:476).
 
+use crate::model::Item;
+use std::cmp::Reverse;
+
 /// Subsequence fuzzy match + score. A contiguous substring always outranks a scattered match;
 /// within each, earlier position and word-boundary / streak hits score higher.
 ///
@@ -74,28 +77,76 @@ pub enum Kind {
 
 /// `rank`, and which pass it came from. An empty query is literal: nothing was loosened.
 pub fn rank_kind(items: &[(&str, i64)], query: &str) -> (Vec<usize>, Kind) {
+    ranked(
+        (0..items.len()).collect(),
+        query,
+        |i| items[i].1,
+        |i, q| items[i].0.find(q).map(|pos| (0, pos)),
+        |i, q| fuzzy_score(items[i].0, q),
+    )
+}
+
+/// Rank only the rows admitted by the current tab or CLI filters. IDs are identities,
+/// not fuzzy text: a scattered match in a UUID is not a useful way to find a session.
+pub fn sessions(items: &[Item], scope: Vec<usize>, query: &str) -> (Vec<usize>, Kind) {
+    ranked(
+        scope,
+        query,
+        |i| items[i].mtime,
+        |i, q| {
+            let it = &items[i];
+            if it.matches_identity(query) {
+                Some((0, usize::from(it.id == query)))
+            } else if it.alias.as_ref().is_some_and(|a| a.to_lowercase() == q) {
+                Some((1, 0))
+            } else {
+                best_field(it, |field| field.find(q).map(Reverse)).map(|Reverse(pos)| (2, pos))
+            }
+        },
+        |i, q| best_field(&items[i], |field| fuzzy_score(field, q)),
+    )
+}
+
+/// Keep path, branch and source separate: a fuzzy hit must not start in a prompt and
+/// finish in the path. `hay` keeps the original title/project/prompt/alias ranking.
+fn best_field<T: Ord>(it: &Item, score: impl FnMut(&str) -> Option<T>) -> Option<T> {
+    [
+        it.hay.as_str(),
+        it.source.as_str(),
+        &it.branch.as_deref().unwrap_or("").to_lowercase(),
+        &it.cwd.as_deref().unwrap_or("").to_lowercase(),
+    ]
+    .into_iter()
+    .filter_map(score)
+    .max()
+}
+
+fn ranked(
+    scope: Vec<usize>,
+    query: &str,
+    mtime: impl Fn(usize) -> i64,
+    literal: impl Fn(usize, &str) -> Option<(u8, usize)>,
+    fuzzy: impl Fn(usize, &str) -> Option<i64>,
+) -> (Vec<usize>, Kind) {
     if query.is_empty() {
-        return ((0..items.len()).collect(), Kind::Literal);
+        return (scope, Kind::Literal);
     }
     let nq = query.to_lowercase();
-
-    let mut subs: Vec<(usize, usize, i64)> = items
+    let mut subs: Vec<_> = scope
         .iter()
-        .enumerate()
-        .filter_map(|(i, (hay, mtime))| hay.find(&nq).map(|idx| (i, idx, *mtime)))
+        .filter_map(|&i| literal(i, &nq).map(|hit| (hit, Reverse(mtime(i)), i)))
         .collect();
     if !subs.is_empty() {
-        subs.sort_by(|a, b| a.1.cmp(&b.1).then(b.2.cmp(&a.2)));
-        return (subs.into_iter().map(|(i, _, _)| i).collect(), Kind::Literal);
+        subs.sort_by_key(|&(hit, time, _)| (hit, time));
+        return (subs.into_iter().map(|(_, _, i)| i).collect(), Kind::Literal);
     }
 
-    let mut fuzzy: Vec<(usize, i64, i64)> = items
-        .iter()
-        .enumerate()
-        .filter_map(|(i, (hay, mtime))| fuzzy_score(hay, query).map(|s| (i, s, *mtime)))
+    let mut hits: Vec<_> = scope
+        .into_iter()
+        .filter_map(|i| fuzzy(i, &nq).map(|score| (Reverse(score), Reverse(mtime(i)), i)))
         .collect();
-    fuzzy.sort_by(|a, b| b.1.cmp(&a.1).then(b.2.cmp(&a.2)));
-    (fuzzy.into_iter().map(|(i, _, _)| i).collect(), Kind::Fuzzy)
+    hits.sort_by_key(|&(score, time, _)| (score, time));
+    (hits.into_iter().map(|(_, _, i)| i).collect(), Kind::Fuzzy)
 }
 
 #[cfg(test)]

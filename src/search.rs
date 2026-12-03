@@ -35,13 +35,26 @@ pub fn rg_path() -> Option<&'static str> {
     .as_deref()
 }
 
-/// Every folder `^f` and `find --text` search: Claude Code's projects and Copilot CLI's
-/// session-state.
+/// Search local transcript roots, or solely the selected host's pulled Claude projects.
 pub fn roots() -> Vec<PathBuf> {
-    if crate::discover::host().is_some() {
-        return vec![crate::discover::projects_root()];
+    roots_for(None)
+}
+
+pub fn roots_for(source: Option<crate::discover::Source>) -> Vec<PathBuf> {
+    use crate::discover::Source;
+    let mut roots = Vec::new();
+    if source.is_none_or(|s| s == Source::Claude) {
+        roots.push(crate::discover::projects_root());
     }
-    vec![crate::discover::projects_root(), crate::copilot::root()]
+    if crate::discover::host().is_none() {
+        if source.is_none_or(|s| s == Source::Copilot) {
+            roots.push(crate::copilot::root());
+        }
+        if source.is_none_or(|s| s == Source::Codex) {
+            roots.push(crate::codex::home().join("sessions"));
+        }
+    }
+    roots
 }
 
 /// What to install when `rg` is missing. The one place the hint is spelled, so the dashboard,
@@ -56,6 +69,35 @@ pub const INSTALL_HINT: &str = "brew install ripgrep";
 pub fn content_search(term: &str, roots: &[PathBuf]) -> Result<HashSet<PathBuf>, String> {
     let candidates = content_search_with(rg_path(), term, roots)?;
     Ok(keep_conversation(candidates, term))
+}
+
+/// Search readable transcripts and, for agy, only the saved title and preview.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn session_text(
+    term: &str,
+    source: Option<crate::discover::Source>,
+) -> Result<HashSet<PathBuf>, String> {
+    use crate::discover::Source;
+    if term.is_empty() {
+        return Err("nothing to search for".into());
+    }
+    let mut hits = if source == Some(Source::Agy) {
+        HashSet::new()
+    } else {
+        content_search(term, &roots_for(source))?
+    };
+    if crate::discover::host().is_none() && source.is_none_or(|s| s == Source::Agy) {
+        let q = term.to_lowercase();
+        hits.extend(crate::agy::scan().into_iter().filter_map(|row| {
+            let s = row.summary?;
+            [s.title, s.preview]
+                .into_iter()
+                .flatten()
+                .any(|t| t.to_lowercase().contains(&q))
+                .then_some(row.file)
+        }));
+    }
+    Ok(hits)
 }
 
 /// The candidates whose match is in the conversation, checked in parallel.
@@ -104,6 +146,11 @@ impl Needle {
 /// `skill.*`, hooks and the session's bookkeeping.
 fn in_conversation(path: &Path, needle: &Needle) -> bool {
     let copilot = path.file_name().is_some_and(|n| n == "events.jsonl");
+    let codex = path
+        .strip_prefix(crate::codex::home().join("sessions"))
+        .ok()
+        .and_then(crate::codex::key_for)
+        .is_some();
     use std::io::BufRead;
     let Ok(file) = std::fs::File::open(path) else { return false };
     let mut reader = std::io::BufReader::with_capacity(256 * 1024, file);
@@ -121,7 +168,9 @@ fn in_conversation(path: &Path, needle: &Needle) -> bool {
         }
         let Ok(o) = serde_json::from_slice::<serde_json::Value>(&buf) else { continue };
         let mut texts: Vec<&str> = Vec::new();
-        if copilot {
+        if codex {
+            crate::codex::conversation_text(&o, &mut texts);
+        } else if copilot {
             copilot_text(&o, &mut texts);
         } else {
             conversation_text(&o, &mut texts);

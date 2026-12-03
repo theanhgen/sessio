@@ -8,7 +8,7 @@ use std::sync::{Mutex, OnceLock};
 use crate::discover::{self, Row, Source, CAP};
 use crate::parse::{self, Detail, OpenReason};
 use crate::safety::sanitize;
-use crate::store::Archive;
+use crate::store::{self, Aliases, Archive, Pins};
 
 pub const OPEN_TAB: &str = "⏸ open";
 /// Running sessions parked on a question or permission prompt. Present only while one is.
@@ -16,6 +16,8 @@ pub const WAITING_TAB: &str = "◆ waiting";
 /// With U+FE0F: terminals draw 🗄 two cells wide, and only the emoji-presentation form measures
 /// as two, so without it every column after the label lands one cell off.
 pub const ARCHIVED_TAB: &str = "🗄\u{fe0f} archived";
+pub const HELPERS_TAB: &str = "⚙ helpers";
+pub const PINNED_TAB: &str = "★ pinned";
 pub const ALL_TAB: &str = "⌂ everything";
 
 /// "Claude asked / proposed next" is a weak signal — most replies offer a next step — so it
@@ -29,6 +31,9 @@ pub const RECENT_MS: i64 = 24 * 60 * 60 * 1000;
 
 #[derive(Debug, Clone)]
 pub struct Item {
+    pub model: Option<String>,
+    /// Host-wide time of the last successful pull, not when this transcript was copied.
+    pub host_pulled_at: Option<i64>,
     pub id: String,
     pub key: String,
     pub file: PathBuf,
@@ -37,6 +42,9 @@ pub struct Item {
     pub dir: String,
     /// Which agent wrote it: decides how it is read, resumed and tagged.
     pub source: Source,
+    pub background: Option<crate::jobs::Background>,
+    pub helper_via: Option<&'static str>,
+    pub rollout: Option<Box<Detail>>,
 
     pub first: Option<String>,
     pub first_ts: Option<String>,
@@ -44,6 +52,8 @@ pub struct Item {
     pub branch: Option<String>,
     pub custom: Option<String>,
     pub ai: Option<String>,
+    /// A rename seen at the end of the file supersedes even a cached full read from before it.
+    pub tail_named: bool,
 
     pub open: bool,
     pub open_reason: Option<OpenReason>,
@@ -54,7 +64,11 @@ pub struct Item {
     pub recap_ts: Option<String>,
 
     pub title: Option<String>,
+    /// Native title or prompt fallback, never replaced by a sessio alias.
     pub name: String,
+    pub alias: Option<String>,
+    pub pinned: bool,
+    pub replies: Replies,
     pub project: String,
     pub hay: String,
 
@@ -62,17 +76,151 @@ pub struct Item {
     pub detail: Option<Detail>,
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Replies {
+    pub seen: Option<u64>,
+    pub reply_end: u64,
+}
+
+impl Replies {
+    pub fn new_reply(self) -> bool {
+        self.seen.is_some_and(|seen| self.reply_end > seen)
+    }
+}
+
+/// Reuse the evidence on warm refresh. Even a large tool result after the reply must
+/// neither create a mark nor push one out of a bounded tail window.
+pub fn annotate_replies(items: &mut [Item]) {
+    #[derive(Clone, Copy)]
+    struct Scan {
+        from: u64,
+        through: u64,
+        reply_end: u64,
+        size: u64,
+        mtime: i64,
+    }
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, Scan>>> = OnceLock::new();
+    let seen = store::local_seen();
+    let cache = CACHE.get_or_init(Mutex::default);
+    let previous = std::mem::take(&mut *cache.lock().unwrap());
+    let mut next = HashMap::new();
+    for it in items {
+        if it.source == Source::Agy {
+            continue; // a summary is not evidence of an appended reply
+        }
+        let Some(&offset) = seen
+            .get(&it.reference())
+            .and_then(|s| s.get(&it.file))
+            .filter(|&&n| n <= it.size)
+        else {
+            continue;
+        };
+        let mut scan = previous
+            .get(&it.file)
+            .copied()
+            .filter(|c| {
+                c.from == offset
+                    && (c.size < it.size || (c.size == it.size && c.mtime == it.mtime))
+            })
+            .unwrap_or(Scan {
+                from: offset,
+                through: offset,
+                reply_end: 0,
+                size: offset,
+                mtime: it.mtime,
+            });
+        if scan.reply_end == 0 && scan.size < it.size {
+            if let Ok((through, reply_end)) =
+                parse::appended_replies(it.source, &it.file, scan.through, it.size)
+            {
+                scan.through = through;
+                scan.reply_end = reply_end;
+                scan.size = it.size;
+                scan.mtime = it.mtime;
+            }
+        }
+        it.replies = Replies {
+            seen: Some(offset),
+            reply_end: scan.reply_end,
+        };
+        next.insert(it.file.clone(), scan);
+    }
+    *cache.lock().unwrap() = next;
+}
+
 impl Item {
+    pub fn reference(&self) -> String {
+        self.source.qualified(&self.id)
+    }
+
+    pub fn is_helper(&self) -> bool {
+        self.helper_via.is_some() || (self.source == Source::Agy && self.title.is_none())
+    }
+
+    pub fn matches_identity(&self, query: &str) -> bool {
+        self.id == query || query.split_once(':') == Some((self.source.as_str(), self.id.as_str()))
+    }
+
+    pub fn live<'a>(&self, processes: &'a crate::live::LiveMap) -> Option<&'a crate::live::Live> {
+        match self.source {
+            Source::Claude => processes.get(&self.id),
+            Source::Copilot | Source::Codex | Source::Agy => None,
+        }
+    }
+
+    pub fn is_running(&self, processes: &crate::live::LiveMap) -> bool {
+        self.background
+            .as_ref()
+            .map_or_else(|| self.live(processes).is_some(), |j| j.running())
+    }
+
+    pub fn waiting_for<'a>(&'a self, processes: &'a crate::live::LiveMap) -> Option<&'a str> {
+        match &self.background {
+            Some(j) => j.waiting_for.as_deref(),
+            None => self
+                .live(processes)
+                .filter(|l| l.needs_you())
+                .map(|l| l.waiting_for.as_str()),
+        }
+    }
+
+    /// Only Claude sessions existed when the archive stored bare ids.
+    pub fn legacy_archive_id(&self) -> Option<&str> {
+        (self.source == Source::Claude).then_some(self.id.as_str())
+    }
+
     /// The user-visible reason shown beside the "pick up" marker.
     pub fn open_why(&self) -> Option<&'static str> {
         self.open_reason.map(OpenReason::label)
     }
     pub fn prompt_count(&self) -> Option<usize> {
-        self.detail.as_ref().map(|d| d.count)
+        self.detail
+            .as_ref()
+            .filter(|_| self.source != Source::Agy)
+            .map(|d| d.count)
     }
-    /// Detail overrides the head-derived title once it has been read.
     pub fn display_name(&self) -> &str {
-        &self.name
+        self.alias.as_deref().unwrap_or(&self.name)
+    }
+
+    pub(crate) fn rebuild_hay(&mut self) {
+        self.hay = format!(
+            "{} {} {}",
+            self.project,
+            self.name,
+            self.first.as_deref().unwrap_or("")
+        )
+        .to_lowercase();
+        if let Some(alias) = &self.alias {
+            self.hay.push(' ');
+            self.hay.push_str(&alias.to_lowercase());
+        }
+        if self.source == Source::Agy {
+            if let Some(summary) = self.detail.as_ref().and_then(|d| d.summary.as_deref()) {
+                self.hay.push(' ');
+                self.hay.push_str(&summary.to_lowercase());
+            }
+        }
     }
 }
 
@@ -81,37 +229,101 @@ pub fn read_detail(source: Source, file: &Path) -> Detail {
     match source {
         Source::Claude => parse::detail(file),
         Source::Copilot => crate::copilot::detail(file),
+        Source::Codex => crate::codex::detail(file),
+        Source::Agy => Detail::default(), // detail is already attached by the catalog scan
     }
 }
 
 pub fn load(extra: &[PathBuf]) -> Vec<Item> {
-    load_with(discover::scan_all(), extra, false)
+    let rows = discover::scan_all();
+    let pins = pinned_files(&rows, &store::local_pins().unwrap_or_default());
+    let extra: Vec<_> = extra.iter().chain(&pins).cloned().collect();
+    let mut items = load_with(&rows, &extra, false, &store::local_aliases(), &pins);
+    annotate_replies(&mut items);
+    crate::jobs::annotate(&mut items, &rows);
+    items
 }
 
 /// `load` for a caller that runs once and exits: waits for the git checks instead of reading
 /// unknown as clean, so uncommitted work counts as open on the first and only look.
-pub fn load_settled(extra: &[PathBuf]) -> Vec<Item> {
-    load_with(discover::scan_all(), extra, true)
+pub fn load_settled(
+    rows: &[Row],
+    extra: &[PathBuf],
+    aliases: &Aliases,
+    pins: &HashSet<PathBuf>,
+) -> Vec<Item> {
+    load_with(rows, extra, true, aliases, pins)
+}
+
+/// Match full refs only. Discovery is newest first, so duplicate files for one native
+/// session select the same transcript as direct ref resolution.
+pub fn pinned_files(rows: &[Row], pins: &Pins) -> HashSet<PathBuf> {
+    let mut wanted: HashSet<_> = pins.iter().map(String::as_str).collect();
+    let mut files = HashSet::new();
+    for row in rows {
+        if wanted.is_empty() {
+            break;
+        }
+        if wanted.remove(row.source.qualified(&row.id).as_str()) {
+            files.insert(row.file.clone());
+        }
+    }
+    files
 }
 
 /// Claude Code sessions only — what `--dump-json` compares against the JS original, which has
 /// never heard of Copilot.
 pub fn load_claude(extra: &[PathBuf]) -> Vec<Item> {
-    load_with(discover::scan(&discover::projects_root()), extra, false)
+    load_with(
+        &discover::scan(&discover::projects_root()),
+        extra,
+        false,
+        &Aliases::new(),
+        &HashSet::new(),
+    )
 }
 
-fn load_with(rows: Vec<Row>, extra: &[PathBuf], settle: bool) -> Vec<Item> {
-    let selected = discover::select(&rows, CAP, extra);
+fn load_with(
+    rows: &[Row],
+    extra: &[PathBuf],
+    settle: bool,
+    aliases: &Aliases,
+    pins: &HashSet<PathBuf>,
+) -> Vec<Item> {
+    let selected = discover::select(rows, CAP, extra);
+    #[cfg(not(target_arch = "wasm32"))]
+    let host_pulled_at = discover::host().and_then(crate::pull::stamp).map(|s| s.at);
+    #[cfg(target_arch = "wasm32")]
+    let host_pulled_at = None;
     let parsed = parse_all(&selected);
+    let mut names = if selected.iter().any(|r| r.source == Source::Codex) {
+        crate::codex::names()
+    } else {
+        HashMap::new()
+    };
 
     let mut items: Vec<Item> = selected
         .into_iter()
         .zip(parsed)
-        .filter(|(_, (h, _))| h.first.is_some()) // skip empty (0-prompt) sessions
+        .filter(|(r, (h, _))| h.first.is_some() || matches!(r.source, Source::Codex | Source::Agy))
         .map(|(row, (head, tail))| {
-            let title = head.custom.clone().or_else(|| head.ai.clone());
-            let first = head.first.clone().unwrap_or_default();
-            let name = title.clone().unwrap_or(first);
+            let tail_named = tail.custom.is_some();
+            let custom = if row.source == Source::Codex {
+                names.remove(&row.id)
+            } else {
+                tail.custom.or(head.custom)
+            };
+            let title = custom.clone().or_else(|| head.ai.clone());
+            let name = match (&title, &head.first) {
+                (t, _) if row.source == Source::Agy => t
+                    .clone()
+                    .unwrap_or_else(|| "Untitled agy conversation".into()),
+                (Some(t), None) if tail.rollout.as_deref().is_none_or(|d| d.reply.is_none()) => {
+                    format!("{t} {}", crate::codex::UNREADABLE)
+                }
+                (Some(t), _) | (None, Some(t)) => t.clone(),
+                _ => crate::codex::UNREADABLE.into(),
+            };
             let open = tail.open;
             let reason = tail.reason;
             let recap = tail.recap;
@@ -121,6 +333,15 @@ fn load_with(rows: Vec<Row>, extra: &[PathBuf], settle: bool) -> Vec<Item> {
             let open_reason = if open { reason } else { None };
 
             Item {
+                model: tail.model.or(head.model),
+                host_pulled_at,
+                background: None,
+                replies: Replies::default(),
+                pinned: pins.contains(&row.file),
+                alias: aliases
+                    .get(&row.source.qualified(&row.id))
+                    .and_then(|label| store::alias_label(label))
+                    .map(str::to_owned),
                 id: row.id,
                 key: row.key,
                 file: row.file,
@@ -128,15 +349,23 @@ fn load_with(rows: Vec<Row>, extra: &[PathBuf], settle: bool) -> Vec<Item> {
                 size: row.size,
                 dir: match row.source {
                     Source::Claude => row.dir,
-                    Source::Copilot => crate::copilot::dir_for(head.cwd.as_deref()),
+                    Source::Copilot | Source::Codex | Source::Agy => {
+                        head.cwd.as_deref().map_or_else(
+                            || row.source.as_str().into(),
+                            |cwd| crate::copilot::dir_for(Some(cwd)),
+                        )
+                    }
                 },
                 source: row.source,
+                helper_via: head.helper_via,
+                rollout: tail.rollout,
                 first: head.first,
                 first_ts: head.first_ts,
                 cwd: head.cwd,
                 branch: head.branch,
-                custom: head.custom,
+                custom,
                 ai: head.ai,
+                tail_named,
                 open,
                 open_reason,
                 recap,
@@ -145,7 +374,10 @@ fn load_with(rows: Vec<Row>, extra: &[PathBuf], settle: bool) -> Vec<Item> {
                 name,
                 project: String::new(), // assigned below, once dir labels are known
                 hay: String::new(),
-                detail: None,
+                detail: row.summary.map(|s| Detail {
+                    summary: s.preview,
+                    ..Default::default()
+                }),
             }
         })
         .collect();
@@ -202,13 +434,7 @@ fn load_with(rows: Vec<Row>, extra: &[PathBuf], settle: bool) -> Vec<Item> {
                 .unwrap_or_else(|| discover::decode_dir_label(&it.dir))
                 .as_str(),
         );
-        it.hay = format!(
-            "{} {} {}",
-            it.project,
-            it.name,
-            it.first.as_deref().unwrap_or("")
-        )
-        .to_lowercase();
+        it.rebuild_hay();
     }
     items
 }
@@ -225,24 +451,36 @@ pub fn decay(open: bool, reason: Option<OpenReason>, mtime: i64, now: i64) -> bo
     open
 }
 
-/// Tabs are built from live (non-archived) sessions; the archived tab appears only while
-/// something is archived, and always sits last. Port of `tabsFor` at bin/sessio.mjs:451.
+/// Helpers and archived sessions have their own collections and do not create project tabs.
 pub fn tabs_for(items: &[Item], archive: &Archive) -> Vec<String> {
-    let live: Vec<&Item> = items
-        .iter()
-        .filter(|i| !archive.contains(&i.key, &i.id))
-        .collect();
     let mut tabs = vec![ALL_TAB.to_string()];
-    if live.iter().any(|i| i.open) {
-        tabs.push(OPEN_TAB.to_string());
-    }
     let mut seen = HashSet::new();
-    for i in &live {
-        if seen.insert(i.project.clone()) {
-            tabs.push(i.project.clone());
+    let (mut open, mut pinned, mut helpers, mut archived) = (false, false, false, false);
+    for it in items {
+        if archive.contains(&it.key, it.legacy_archive_id()) {
+            archived = true;
+            continue;
+        }
+        pinned |= it.pinned;
+        if it.is_helper() {
+            helpers = true;
+        } else {
+            open |= it.open;
+            if seen.insert(&it.project) {
+                tabs.push(it.project.clone());
+            }
         }
     }
-    if items.iter().any(|i| archive.contains(&i.key, &i.id)) {
+    if pinned {
+        tabs.insert(1, PINNED_TAB.to_string());
+    }
+    if open {
+        tabs.insert(1, OPEN_TAB.to_string());
+    }
+    if helpers {
+        tabs.push(HELPERS_TAB.to_string());
+    }
+    if archived {
         tabs.push(ARCHIVED_TAB.to_string());
     }
     tabs
@@ -254,16 +492,21 @@ pub fn tabs_for(items: &[Item], archive: &Archive) -> Vec<String> {
 /// `~` itself does that. Without a known `home` only the exact folder is considered. A folder
 /// that has sessions but no visible tab (all archived) opens on everything rather than climbing.
 pub fn tab_for_dir(items: &[Item], tabs: &[String], dir: &Path, home: Option<&Path>) -> Option<usize> {
+    let project = project_for_dir(items, dir, home)?;
+    tabs.iter().position(|tab| tab == project)
+}
+
+/// `--here` uses the recorded cwd even for projects containing only helpers or archived rows.
+pub fn project_for_dir<'a>(items: &'a [Item], dir: &Path, home: Option<&Path>) -> Option<&'a str> {
     for d in dir.ancestors() {
         if d != dir && home.is_none_or(|h| d == h || !d.starts_with(h)) {
             break;
         }
-        let here: Vec<&Item> = items
+        if let Some(it) = items
             .iter()
-            .filter(|it| it.cwd.as_deref().map(Path::new) == Some(d))
-            .collect();
-        if !here.is_empty() {
-            return here.iter().find_map(|it| tabs.iter().position(|t| *t == it.project));
+            .find(|it| it.cwd.as_deref().map(Path::new) == Some(d))
+        {
+            return Some(&it.project);
         }
     }
     None
@@ -279,7 +522,7 @@ type Parsed = HashMap<PathBuf, (Stamp, parse::Head, parse::Tail)>;
 
 fn stamp(row: &Row) -> Stamp {
     let workspace = match row.source {
-        Source::Claude => None,
+        Source::Claude | Source::Codex | Source::Agy => None,
         Source::Copilot => crate::copilot::workspace_mtime(&row.file),
     };
     (row.mtime, row.size, workspace)
@@ -318,11 +561,13 @@ fn parse_with(rows: &[Row], cache: &Mutex<Parsed>) -> Vec<(parse::Head, parse::T
                     let f = &rows[i].file;
                     let s = stamp(&rows[i]);
                     local.push(match (known.get(f), rows[i].source) {
+                        (_, Source::Agy) => (i, s, rows[i].head(), Default::default()),
                         (Some((was, h, t)), _) if *was == s => (i, s, h.clone(), t.clone()),
                         (_, Source::Claude) => (i, s, parse::head(f), parse::tail(f)),
                         (_, Source::Copilot) => {
                             (i, s, crate::copilot::head(f), crate::copilot::tail(f))
                         }
+                        (_, Source::Codex) => (i, s, crate::codex::head(f), crate::codex::tail(f)),
                     });
                 }
                 results.lock().expect("no worker panics").extend(local);
@@ -387,6 +632,9 @@ mod tests {
             Source::Copilot => format!(
                 r#"{{"type":"user.message","data":{{"content":"{prompt}"}},"timestamp":"2026-01-01T00:00:00Z"}}"#
             ),
+            Source::Codex | Source::Agy => {
+                unreachable!("this helper makes Claude and Copilot fixtures")
+            }
         };
         std::fs::write(&file, format!("{line}\n")).unwrap();
         row_for(file, source)
@@ -402,6 +650,7 @@ mod tests {
             file,
             dir: "d".into(),
             source,
+            summary: None,
         }
     }
 
@@ -510,24 +759,33 @@ mod tests {
     fn at(cwd: &str, project: &str) -> Item {
         Item {
             id: project.into(),
+            model: None,
+            host_pulled_at: None,
+            background: None,
             key: format!("{project}/{project}.jsonl"),
             file: PathBuf::new(),
             mtime: NOW,
             size: 0,
             dir: project.into(),
             source: Source::Claude,
+            helper_via: None,
+            rollout: None,
             first: Some("hi".into()),
             first_ts: None,
             cwd: Some(cwd.into()),
             branch: None,
             custom: None,
             ai: None,
+            tail_named: false,
             open: false,
             open_reason: None,
             recap: None,
             recap_ts: None,
             title: None,
             name: "hi".into(),
+            alias: None,
+            pinned: false,
+            replies: Replies::default(),
             project: project.into(),
             hay: String::new(),
             detail: None,

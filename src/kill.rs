@@ -171,6 +171,9 @@ mod native {
             Some(l) => return Err(format!("the session moved to pid {} — look again", l.pid)),
             None => return Err("it is no longer running".into()),
         }
+        if crate::jobs::local_snapshot().contains_key(id) {
+            return Err(crate::jobs::MANAGED.into());
+        }
         let comm = ps_field(pid, "comm").unwrap_or_default();
         let args = ps_field(pid, "args").unwrap_or_default();
         if !super::is_claude(&comm, &args) {
@@ -242,7 +245,10 @@ mod tests {
     fn a_session_that_is_not_running_is_refused() {
         let v = verdict(None, NOW - 30 * 24 * H, NOW);
         assert_eq!(v, Verdict::NotRunning);
-        assert!(v.refusal().unwrap().contains("not running"));
+        assert_eq!(
+            v.refusal().as_deref(),
+            Some("not running — there is nothing to end")
+        );
     }
 
     #[test]

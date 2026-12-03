@@ -1,9 +1,9 @@
 //! sessio-local state under `<claude-home>/.sessio`. Port of the archive + cache persistence
 //! helpers at bin/sessio.mjs:18-43.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
-use std::io::Write;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 /// `<claude-home>/.sessio`, honouring `CLAUDE_CONFIG_DIR` the same way `projects_root` does.
@@ -14,6 +14,117 @@ pub fn state_dir() -> PathBuf {
 
 pub fn archive_file() -> PathBuf {
     state_dir().join("archived.json")
+}
+
+/// Local aliases use the full source-qualified ref, never a path, prefix or title.
+pub type Aliases = BTreeMap<String, String>;
+/// Bookmarks are identities, not paths or instructions to start a session.
+pub type Pins = BTreeSet<String>;
+
+/// Byte positions are meaningful only within one transcript, even if a ref has two rollouts.
+pub type Seen = BTreeMap<String, BTreeMap<PathBuf, u64>>;
+
+pub fn local_seen() -> Seen {
+    read_local(&state_dir().join("seen.json")).unwrap_or_default()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn mark_seen(reference: &str, file: &Path, through: u64) -> io::Result<()> {
+    update_local("seen", |seen: &mut Seen| {
+        let files = seen.entry(reference.into()).or_default();
+        if files
+            .get(file)
+            .is_some_and(|&old| old >= through && fs::metadata(file).is_ok_and(|m| m.len() >= old))
+        {
+            return false;
+        }
+        files.insert(file.into(), through);
+        true
+    })?;
+    Ok(())
+}
+
+pub fn alias_label(label: &str) -> Option<&str> {
+    let trimmed = crate::safety::js_trim(label);
+    (!trimmed.is_empty()
+        && !label
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')))
+    .then_some(trimmed)
+}
+
+fn read_local<T: serde::de::DeserializeOwned + Default>(file: &Path) -> io::Result<T> {
+    if crate::discover::host().is_some() {
+        return Ok(T::default());
+    }
+    match fs::read(file) {
+        Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(T::default()),
+        Err(e) => Err(e),
+    }
+}
+
+pub fn local_aliases() -> Aliases {
+    read_local(&state_dir().join("aliases.json")).unwrap_or_default()
+}
+
+pub fn local_pins() -> io::Result<Pins> {
+    read_local(&state_dir().join("pins.json"))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn update_local<T: serde::de::DeserializeOwned + serde::Serialize + Default>(
+    name: &str,
+    edit: impl FnOnce(&mut T) -> bool,
+) -> io::Result<bool> {
+    let dir = state_dir();
+    if crate::discover::host().is_some() {
+        return Err(io::Error::other("pulled sessions are read-only"));
+    }
+    fs::create_dir_all(&dir)?;
+    set_dir_private(&dir);
+    // Lock a stable inode across the read and rename, not the JSON file being replaced.
+    let mut opts = fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+    let lock = opts.open(dir.join(format!("{name}.lock")))?;
+    lock.lock()?;
+    let file = dir.join(format!("{name}.json"));
+    let mut state = read_local(&file)?;
+    let changed = edit(&mut state);
+    if changed && !save_private_json(&file, &state) {
+        return Err(io::Error::other(format!(
+            "could not write {}",
+            file.display()
+        )));
+    }
+    Ok(changed)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn set_alias(reference: &str, label: Option<&str>) -> io::Result<()> {
+    update_local("aliases", |aliases: &mut Aliases| match label {
+        Some(label) => {
+            aliases
+                .insert(reference.to_owned(), label.to_owned())
+                .as_deref()
+                != Some(label)
+        }
+        None => aliases.remove(reference).is_some(),
+    })?;
+    Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn set_pin(reference: &str, pinned: bool) -> io::Result<bool> {
+    update_local("pins", |pins: &mut Pins| {
+        if pinned {
+            pins.insert(reference.to_owned())
+        } else {
+            pins.remove(reference)
+        }
+    })
 }
 
 /// Write owner-only JSON atomically: temp file in the same directory, then rename.
@@ -140,15 +251,18 @@ impl Archive {
     }
 
     /// Pre-0.3.1 archives stored the bare session id; accept either spelling.
-    pub fn contains(&self, key: &str, id: &str) -> bool {
-        self.entries.contains_key(key) || self.entries.contains_key(id)
+    pub fn contains(&self, key: &str, legacy_id: Option<&str>) -> bool {
+        self.archived_at(key, legacy_id).is_some()
     }
 
-    fn archived_at(&self, key: &str, id: &str) -> Option<i64> {
-        self.entries.get(key).or_else(|| self.entries.get(id)).copied()
+    fn archived_at(&self, key: &str, legacy_id: Option<&str>) -> Option<i64> {
+        self.entries
+            .get(key)
+            .or_else(|| legacy_id.and_then(|id| self.entries.get(id)))
+            .copied()
     }
 
-    pub fn toggle(&mut self, key: &str, id: &str) {
+    pub fn toggle(&mut self, key: &str, id: Option<&str>) {
         if self.contains(key, id) {
             self.forget(key, id);
         } else {
@@ -159,7 +273,7 @@ impl Archive {
 
     /// Archive or unarchive outright, for a caller that knows which it wants: through `toggle`,
     /// running `sessions archive` twice would unarchive. Returns whether anything changed.
-    pub fn set(&mut self, key: &str, id: &str, archived: bool) -> bool {
+    pub fn set(&mut self, key: &str, id: Option<&str>, archived: bool) -> bool {
         if self.contains(key, id) == archived {
             return false;
         }
@@ -167,9 +281,11 @@ impl Archive {
         true
     }
 
-    fn forget(&mut self, key: &str, id: &str) {
+    fn forget(&mut self, key: &str, id: Option<&str>) {
         self.entries.remove(key);
-        self.entries.remove(id);
+        if let Some(id) = id {
+            self.entries.remove(id);
+        }
     }
 
     /// Archiving hides a session you are done with. Working in it again says you are not, so any
@@ -179,13 +295,12 @@ impl Archive {
     /// Returns how many were released.
     pub fn release_reactivated<'a>(
         &mut self,
-        rows: impl Iterator<Item = (&'a str, &'a str, i64)>,
+        rows: impl Iterator<Item = (&'a str, Option<&'a str>, i64)>,
     ) -> usize {
-        let stale: Vec<(String, String)> = rows
-            .filter(|(key, id, mtime)| self.archived_at(key, id).is_some_and(|at| *mtime > at))
-            .map(|(key, id, _)| (key.to_string(), id.to_string()))
+        let stale: Vec<_> = rows
+            .filter(|(key, id, mtime)| self.archived_at(key, *id).is_some_and(|at| *mtime > at))
             .collect();
-        for (key, id) in &stale {
+        for &(key, id, _) in &stale {
             self.forget(key, id);
         }
         if !stale.is_empty() {
@@ -195,6 +310,9 @@ impl Archive {
     }
 
     fn save(&self) {
+        if crate::discover::host().is_some() {
+            return; // even a legacy archive in a pulled copy is read-only
+        }
         let mut list: Vec<Entry> = self
             .entries
             .iter()
@@ -216,8 +334,8 @@ mod tests {
     fn archive_accepts_legacy_id_only_entries() {
         let mut a = Archive::default();
         a.entries.insert("abc-123".into(), 0); // pre-0.3.1 shape
-        assert!(a.contains("dir/abc-123.jsonl", "abc-123"));
-        assert!(!a.contains("dir/other.jsonl", "other"));
+        assert!(a.contains("dir/abc-123.jsonl", Some("abc-123")));
+        assert!(!a.contains("dir/other.jsonl", Some("other")));
     }
 
     /// Backed by a throwaway path: `release_reactivated` and `toggle` both persist, and the real
@@ -234,20 +352,23 @@ mod tests {
         a.entries.insert("d/live.jsonl".into(), 1_000);
         a.entries.insert("d/done.jsonl".into(), 1_000);
         let rows = [
-            ("d/live.jsonl", "live", 2_000), // written since — reactivated
-            ("d/done.jsonl", "done", 1_000), // untouched since (equal is not newer)
+            ("d/live.jsonl", Some("live"), 2_000), // written since — reactivated
+            ("d/done.jsonl", Some("done"), 1_000), // untouched since (equal is not newer)
         ];
         assert_eq!(a.release_reactivated(rows.into_iter()), 1);
-        assert!(!a.contains("d/live.jsonl", "live"));
-        assert!(a.contains("d/done.jsonl", "done"));
+        assert!(!a.contains("d/live.jsonl", Some("live")));
+        assert!(a.contains("d/done.jsonl", Some("done")));
     }
 
     #[test]
     fn a_legacy_entry_matched_by_bare_id_is_released_too() {
         let mut a = scratch("legacy");
         a.entries.insert("abc-123".into(), 1_000);
-        assert_eq!(a.release_reactivated([("d/abc-123.jsonl", "abc-123", 2_000)].into_iter()), 1);
-        assert!(!a.contains("d/abc-123.jsonl", "abc-123"));
+        assert_eq!(
+            a.release_reactivated([("d/abc-123.jsonl", Some("abc-123"), 2_000)].into_iter()),
+            1
+        );
+        assert!(!a.contains("d/abc-123.jsonl", Some("abc-123")));
     }
 
     #[test]

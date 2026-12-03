@@ -1,7 +1,7 @@
 === 60x18 ===
  projects  │ ↵ resume · ◆ 1 waiting on you · ? help
  ⌂ everyt… │ 🔍 limiter▏  search in text · all sessions · ✗…
- ⏸ open    │ 1/1 ●▶add rate limiting to auth routes│
+ ⏸ open    │ 1/3 ●▶add rate limiting to auth r…│ +2›
  ◆ waiting │ ───────────────────────────────────────────────
  ╌╌╌╌╌╌╌╌  │ add rate limiting to auth routes
  web-app   │    ● active · 2m ago · not running
@@ -20,7 +20,7 @@
 === 80x24 ===
  projects  │ ↵ resume · ◆ 1 waiting on you · ? help
  ⌂ everyt… │ 🔍 limiter▏  search in text · all sessions · ✗ failed · esc back t…
- ⏸ open    │ 1/1 ●▶add rate limiting to auth routes│
+ ⏸ open    │ 1/3 ●▶add rate limiting to auth routes│○▶ship the…│ +1›
  ◆ waiting │ ───────────────────────────────────────────────────────────────────
  ╌╌╌╌╌╌╌╌  │ add rate limiting to auth routes
  web-app   │    ● active · 2m ago · not running
@@ -45,7 +45,7 @@
 === 104x26 ===
  ↑↓ projects 24h all  │ ↵ resume · ^r reply · ◆ 1 waiting on you · ? help · esc back-to-filter
  ⌂ everything  6   7  │ 🔍 limiter▏  search in text · all sessions · ✗ failed · esc back to filter
- ⏸ open        2   3  │ 1/1 ●▶add rate limiting to auth routes│
+ ⏸ open        2   3  │ 1/3 ●▶add rate limiting to auth routes│○▶ship the…│ +1›
  ◆ waiting     1   1  │ ────────────────────────────────────────────────────────────────────────────────
  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │ add rate limiting to auth routes
  web-app       2   2  │    ● active · 2m ago · not running   api · feat/limiter · 14 prompts
@@ -72,7 +72,7 @@
 === 160x40 ===
  ↑↓ projects  24h all  │ ←→ session · type · ⇥ expand-reply · ↵ resume · ^r reply · ^g issues · ◆ 1 waiting on you · ? help · esc back-to-filter
  ⌂ everything   6   7  │ 🔍 limiter▏  search in text · all sessions · ✗ failed · esc back to filter
- ⏸ open         2   3  │ 1/1 ●▶add rate limiting to auth routes│
+ ⏸ open         2   3  │ 1/3 ●▶add rate limiting to auth routes│○▶ship the…│○copilot triage flaky… · sample-model│
  ◆ waiting      1   1  │ ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │ add rate limiting to auth routes
  web-app        2   2  │    ● active · 2m ago · not running   api · feat/limiter · 14 prompts
@@ -113,7 +113,7 @@
 === 50x12 ===
  projects  │ ◆ 1 waiting on you · ? help
  ⌂ everyt… │ 🔍 limiter▏  search in text · all se…
- ⏸ open    │ 1/1 ●▶add rate limiting…│
+ ⏸ open    │ 1/3 ●▶add rate limiting…│ +2›
  ◆ waiting │ ─────────────────────────────────────
  ╌╌╌╌╌╌╌╌  │ add rate limiting to auth routes
  web-app   │    ● active · 2m ago · not running
@@ -126,14 +126,14 @@
 === 49x12 ===
 window too small (need 50x12)
 ✗ text search failed · rg exited 2: permission d…
-⌂ everything · 1/1
+⌂ everything · 1/3
 ●▶add rate limiting to auth routes
 ● active · 2m ago · not running
 ◆ 1 waiting on you · ↑↓ ←→ · ↵ resume · ? help ·…
 === 80x11 ===
 window too small (need 50x12)
 ✗ text search failed · rg exited 2: permission denied
-⌂ everything · 1/1
+⌂ everything · 1/3
 ●▶add rate limiting to auth routes
 ● active · 2m ago · not running
 ◆ 1 waiting on you · ↑↓ ←→ · ↵ resume · ? help · esc quit

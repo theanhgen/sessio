@@ -10,6 +10,7 @@ use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 
+use crate::discover::Source;
 use crate::safety::{js_trim, sanitize, valid_path};
 
 /// Read at least this many lines before an early exit is allowed (JS: `n >= 400`).
@@ -19,6 +20,8 @@ pub(crate) const TAIL_WINDOW: u64 = 65536;
 
 #[derive(Debug, Default, Clone)]
 pub struct Head {
+    pub model: Option<String>,
+    pub helper_via: Option<&'static str>,
     pub first: Option<String>,
     pub first_ts: Option<String>,
     pub cwd: Option<String>,
@@ -57,6 +60,10 @@ impl OpenReason {
 
 #[derive(Debug, Default, Clone)]
 pub struct Tail {
+    pub model: Option<String>,
+    /// Codex messages and usage from the bounded tail, until the full preview lands.
+    pub rollout: Option<Box<Detail>>,
+    pub custom: Option<String>,
     pub open: bool,
     pub reason: Option<OpenReason>,
     pub recap: Option<String>,
@@ -65,6 +72,37 @@ pub struct Tail {
 
 fn str_field<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
     v.get(key).and_then(Value::as_str)
+}
+
+pub(crate) fn model_label(value: &Value) -> Option<String> {
+    let s = value.as_str()?.trim();
+    (!s.is_empty() && s != "<synthetic>" && s.len() <= 128 && !s.chars().any(char::is_control))
+        .then(|| s.to_owned())
+}
+
+fn claude_model(o: &Value) -> Option<String> {
+    if o["type"] == "assistant" && o["isMeta"] != true && o["isSidechain"] != true {
+        model_label(&o["message"]["model"])
+    } else {
+        None
+    }
+}
+
+fn assistant_reply(o: &Value) -> Option<String> {
+    if str_field(o, "type") != Some("assistant") || o["isMeta"] == true || o["isSidechain"] == true
+    {
+        return None;
+    }
+    let text = o["message"]["content"]
+        .as_array()?
+        .iter()
+        .filter(|b| b["type"] == "text")
+        .filter_map(|b| b["text"].as_str())
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let text = sanitize(&text);
+    let text = js_trim(&text);
+    (!text.is_empty()).then(|| text.into())
 }
 
 /// Claude writes an away-recap when you leave a session: `{type: "system", subtype:
@@ -120,6 +158,16 @@ pub fn head(path: &Path) -> Head {
         let line = line_str(&buf);
         n += 1;
 
+        if h.model.is_none()
+            && line.contains("\"type\":\"assistant\"")
+            && line.contains("\"model\"")
+        {
+            if let Ok(o) = serde_json::from_str::<Value>(&line) {
+                if let Some(model) = claude_model(&o) {
+                    h.model = Some(model);
+                }
+            }
+        }
         // NB: an else-if chain in the JS — a title line is never also checked for a prompt.
         if line.contains("-title\"") {
             if let Ok(o) = serde_json::from_str::<Value>(&line) {
@@ -183,8 +231,7 @@ pub fn head(path: &Path) -> Head {
     h
 }
 
-/// Cheap tail read (last ~64KB) to tell whether a session is "open": who spoke last, and — if
-/// Claude — whether it ended on a question or proposal you didn't answer.
+/// Cheap tail read (last ~64KB) for the latest rename and whether the session is "open".
 pub fn tail(path: &Path) -> Tail {
     let mut t = Tail::default();
     let Ok(mut file) = File::open(path) else {
@@ -210,6 +257,16 @@ pub fn tail(path: &Path) -> Tail {
     // skipped, matching the JS try/catch.
     for chunk in raw.split(|b| *b == b'\n') {
         let line = line_str(chunk);
+        if line.contains("\"customTitle\"") {
+            if let Ok(o) = serde_json::from_str::<Value>(&line) {
+                if str_field(&o, "type") == Some("custom-title") {
+                    if let Some(title) = str_field(&o, "customTitle").filter(|t| !t.is_empty()) {
+                        t.custom = Some(sanitize(title));
+                    }
+                    continue;
+                }
+            }
+        }
         if line.contains("\"away_summary\"") {
             if let Ok(o) = serde_json::from_str::<Value>(&line) {
                 if let Some(text) = away_recap(&o) {
@@ -219,8 +276,13 @@ pub fn tail(path: &Path) -> Tail {
                     }
                 }
             }
-        } else if line.contains("\"type\":\"assistant\"") && line.contains("\"type\":\"text\"") {
+        } else if line.contains("\"type\":\"assistant\"")
+            && (line.contains("\"model\"") || line.contains("\"type\":\"text\""))
+        {
             if let Ok(o) = serde_json::from_str::<Value>(&line) {
+                if let Some(model) = claude_model(&o) {
+                    t.model = Some(model);
+                }
                 if str_field(&o, "type") == Some("assistant") {
                     if let Some(blocks) = o
                         .get("message")
@@ -302,106 +364,314 @@ pub fn tail(path: &Path) -> Tail {
     t
 }
 
-/// Bytes of the file end read on each tick while `^t` follows a running session. Bounded, so a
-/// transcript that has grown to hundreds of megabytes costs the same to follow as a new one.
+/// First CLI window, and the entire budget for each tick of `^t`.
 pub const FOLLOW_WINDOW: u64 = 256 * 1024;
+pub const CLI_TAIL_CAP: u64 = 16 * 1024 * 1024;
 
-/// Who wrote one entry of a followed session's tail.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Who {
     You,
-    Claude,
-    /// The names of the tools one assistant turn called, joined — not their input or output,
-    /// which is where the megabytes are.
+    Assistant,
+    /// Consecutive tool calls, by name only.
     Tool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Entry {
+    #[serde(rename = "kind")]
     pub who: Who,
+    pub at: Option<String>,
     pub text: String,
 }
 
-/// The last `max_entries` things said in a transcript, oldest first, read from at most the last
-/// `max_bytes` of the file. Read-only: the file is opened for reading and nothing else.
-///
-/// A window that starts mid-file usually starts mid-line, and that fragment is dropped outright.
-/// The read begins one byte early so a window that happens to start exactly on a line boundary
-/// keeps that line: the byte before it is the newline that gets dropped.
-pub fn follow_tail(path: &Path, max_bytes: u64, max_entries: usize) -> Vec<Entry> {
-    let mut out: Vec<Entry> = Vec::new();
-    let Ok(mut file) = File::open(path) else { return out };
-    let Ok(meta) = file.metadata() else { return out };
-    let start = meta.len().saturating_sub(max_bytes);
-    let from = start.saturating_sub(1);
-    if file.seek(SeekFrom::Start(from)).is_err() {
-        return out;
-    }
-    let want = meta.len() - from;
-    let mut raw = Vec::with_capacity(want as usize);
-    if file.take(want).read_to_end(&mut raw).is_err() {
-        return out;
-    }
-    let body: &[u8] = if start > 0 {
-        match raw.iter().position(|b| *b == b'\n') {
-            Some(i) => &raw[i + 1..],
-            None => &[],
-        }
-    } else {
-        &raw
-    };
+#[derive(serde::Serialize)]
+pub struct ConversationTail {
+    pub truncated: bool,
+    pub entries: Vec<Entry>,
+}
 
-    for chunk in body.split(|b| *b == b'\n') {
-        let line = line_str(chunk);
-        if line.contains("\"type\":\"assistant\"") {
-            let Ok(o) = serde_json::from_str::<Value>(&line) else { continue };
-            if str_field(&o, "type") != Some("assistant") {
+#[derive(Default)]
+struct ToolRun {
+    names: Vec<(String, usize)>,
+    earliest: Option<(chrono::DateTime<chrono::FixedOffset>, String)>,
+}
+
+impl ToolRun {
+    fn add(&mut self, name: String, at: Option<(chrono::DateTime<chrono::FixedOffset>, &str)>) {
+        if let Some((time, raw)) = at {
+            if self
+                .earliest
+                .as_ref()
+                .is_none_or(|(first, _)| time <= *first)
+            {
+                self.earliest = Some((time, raw.into()));
+            }
+        }
+        match self.names.last_mut() {
+            Some((last, count)) if *last == name => *count += 1,
+            _ => self.names.push((name, 1)),
+        }
+    }
+
+    fn take(&mut self) -> Option<Entry> {
+        if self.names.is_empty() {
+            return None;
+        }
+        let text = self
+            .names
+            .drain(..)
+            .rev()
+            .map(|(name, count)| {
+                if count == 1 {
+                    name
+                } else {
+                    format!("{name} ×{count}")
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" · ");
+        Some(Entry {
+            who: Who::Tool,
+            at: self.earliest.take().map(|(_, raw)| raw),
+            text,
+        })
+    }
+}
+
+/// A positive prefilter for native JSONL, not a classifier: a token inside unrelated data
+/// may pass, but only the parsed event can emit an entry. Match bytes without decoding output.
+fn tail_candidates(source: Source) -> &'static regex::bytes::Regex {
+    use regex::bytes::Regex;
+    use std::sync::OnceLock;
+    static CLAUDE: OnceLock<Regex> = OnceLock::new();
+    static COPILOT: OnceLock<Regex> = OnceLock::new();
+    static CODEX: OnceLock<Regex> = OnceLock::new();
+    let (cache, pattern) = match source {
+        Source::Claude => (
+            &CLAUDE,
+            r#""(?:assistant|typed|queued|suggestion_accepted)""#,
+        ),
+        Source::Copilot => (
+            &COPILOT,
+            r#""(?:user\.message|assistant\.message|tool\.execution_start)""#,
+        ),
+        Source::Codex => (
+            &CODEX,
+            r#""(?:input_text|output_text|function_call|custom_tool_call)""#,
+        ),
+        Source::Agy => unreachable!("agy has no JSONL transcript"),
+    };
+    cache.get_or_init(|| Regex::new(pattern).expect("constant tail pattern"))
+}
+
+/// Inspect only bytes appended since a dashboard visit (or the previous refresh).
+/// Stop at the first new answer: even gigabytes of tool output after it are irrelevant.
+/// Otherwise return the complete-record boundary for the next refresh.
+pub(crate) fn appended_replies(
+    source: Source,
+    path: &Path,
+    from: u64,
+    end: u64,
+) -> std::io::Result<(u64, u64)> {
+    if source == Source::Agy {
+        return Err(std::io::Error::other(crate::agy::SUMMARY_ONLY));
+    }
+    let mut f = File::open(path)?;
+    f.seek(SeekFrom::Start(from))?;
+    let mut reader = BufReader::new(f.take(end - from));
+    let mut line = Vec::new();
+    let mut cursor = from;
+    static CANDIDATE: std::sync::OnceLock<regex::bytes::Regex> = std::sync::OnceLock::new();
+    let candidate = CANDIDATE
+        .get_or_init(|| regex::bytes::Regex::new(r#""(?:assistant|assistant\.message)""#).unwrap());
+    loop {
+        line.clear();
+        if reader.read_until(b'\n', &mut line)? == 0 {
+            break;
+        }
+        // A writer can be halfway through its final record; revisit those bytes next time.
+        if !line.ends_with(b"\n") && serde_json::from_slice::<serde::de::IgnoredAny>(&line).is_err()
+        {
+            break;
+        }
+        cursor += line.len() as u64;
+        if !candidate.is_match(&line) {
+            continue;
+        }
+        let Ok(o) = serde_json::from_slice::<Value>(&line) else {
+            continue;
+        };
+        let assistant = match source {
+            Source::Claude => assistant_reply(&o).is_some(),
+            Source::Copilot => crate::copilot::assistant_reply(&o).is_some(),
+            Source::Codex => matches!(crate::codex::tail_entry(&o), Some((Who::Assistant, _))),
+            Source::Agy => false,
+        };
+        if assistant {
+            return Ok((cursor, cursor));
+        }
+    }
+    Ok((cursor, 0))
+}
+
+/// Read from one observed EOF, even if the writer appends. Each expansion reads only the
+/// older prefix. The extra look-behind byte distinguishes a line boundary from a cut record.
+pub fn conversation_tail(
+    source: Source,
+    path: &Path,
+    max_bytes: u64,
+    max_entries: usize,
+) -> std::io::Result<ConversationTail> {
+    if source == Source::Agy {
+        return Err(std::io::Error::other(crate::agy::SUMMARY_ONLY));
+    }
+    let file = File::open(path)?;
+    let len = file.metadata()?.len();
+    read_tail_snapshot(file, len, source, max_bytes, max_entries)
+}
+
+fn read_tail_snapshot(
+    mut file: impl Read + Seek,
+    len: u64,
+    source: Source,
+    max_bytes: u64,
+    max_entries: usize,
+) -> std::io::Result<ConversationTail> {
+    let mut right = len;
+    let mut width = FOLLOW_WINDOW.min(max_bytes);
+    let mut buf = Vec::new();
+    let mut entries = Vec::new();
+    let mut tools = ToolRun::default();
+    let candidates = tail_candidates(source);
+    let truncated = 'grow: loop {
+        let start = len.saturating_sub(width);
+        let from = start.saturating_sub(1);
+        let extra = (right - from) as usize;
+        let carry = buf.len();
+        buf.resize(extra + carry, 0);
+        buf.copy_within(..carry, extra);
+        file.seek(SeekFrom::Start(from))?;
+        file.read_exact(&mut buf[..extra])?;
+
+        // Keep the cut first record for the next window; consume whole lines only once.
+        let cut = if start == 0 {
+            0
+        } else {
+            buf.iter()
+                .position(|&b| b == b'\n')
+                .map_or(buf.len(), |i| i + 1)
+        };
+        for line in buf[cut..].rsplit(|&b| b == b'\n') {
+            if !candidates.is_match(line) {
                 continue;
             }
-            let Some(blocks) =
-                o.get("message").and_then(|m| m.get("content")).and_then(Value::as_array)
-            else {
+            let Ok(o) = serde_json::from_slice::<Value>(line) else {
                 continue;
             };
-            let text = blocks
-                .iter()
-                .filter(|b| str_field(b, "type") == Some("text"))
-                .map(|b| str_field(b, "text").unwrap_or(""))
-                .collect::<Vec<_>>()
-                .join("\n\n");
-            let text = js_trim(&sanitize(&text)).to_string();
-            if !text.is_empty() {
-                out.push(Entry { who: Who::Claude, text });
+            let at = str_field(&o, "timestamp")
+                .filter(|s| s.len() <= 64 && !s.chars().any(char::is_control))
+                .and_then(|s| {
+                    chrono::DateTime::parse_from_rfc3339(s)
+                        .ok()
+                        .map(|time| (time, s))
+                });
+            let mut push = |who, text: String| {
+                if entries.len() == max_entries {
+                    return;
+                }
+                if who == Who::Tool {
+                    tools.add(text, at);
+                } else {
+                    entries.extend(tools.take());
+                    if entries.len() < max_entries {
+                        entries.push(Entry {
+                            who,
+                            at: at.map(|(_, raw)| raw.into()),
+                            text,
+                        });
+                    }
+                }
+            };
+            match source {
+                Source::Claude => claude_entries_rev(&o, push),
+                Source::Copilot => {
+                    if let Some((who, text)) = crate::copilot::tail_entry(&o) {
+                        push(who, text);
+                    }
+                }
+                Source::Codex => {
+                    if let Some((who, text)) = crate::codex::tail_entry(&o) {
+                        push(who, text);
+                    }
+                }
+                Source::Agy => unreachable!("agy has no JSONL transcript"),
             }
-            let tools = blocks
-                .iter()
-                .filter(|b| str_field(b, "type") == Some("tool_use"))
-                .filter_map(|b| str_field(b, "name"))
-                .map(sanitize)
-                .collect::<Vec<_>>();
-            if !tools.is_empty() {
-                out.push(Entry { who: Who::Tool, text: tools.join(" · ") });
-            }
-        } else if line.contains("\"promptSource\":\"") {
-            let Ok(o) = serde_json::from_str::<Value>(&line) else { continue };
-            let text = o
-                .get("message")
-                .and_then(|m| m.get("content"))
-                .and_then(Value::as_str)
-                .map(sanitize)
-                .unwrap_or_default();
-            if str_field(&o, "type") == Some("user")
-                && is_human_prompt(&o)
-                && !js_trim(&text).is_empty()
-                && !text.starts_with('<')
-            {
-                out.push(Entry { who: Who::You, text: js_trim(&text).to_string() });
+            if entries.len() == max_entries {
+                break 'grow false;
             }
         }
+        if start == 0 || width == max_bytes {
+            entries.extend(tools.take());
+            break start > 0 && entries.len() < max_entries;
+        }
+        buf.truncate(cut);
+        right = from;
+        width = width.saturating_mul(2).min(max_bytes);
+    };
+    entries.reverse();
+    Ok(ConversationTail { truncated, entries })
+}
+
+fn claude_entries_rev(o: &Value, mut push: impl FnMut(Who, String)) {
+    if o["isMeta"] == true {
+        return;
     }
-    let drop = out.len().saturating_sub(max_entries);
-    out.drain(..drop);
-    out
+    let content = &o["message"]["content"];
+    match str_field(o, "type") {
+        Some("user") if is_human_prompt(o) => {
+            if let Some(s) = content.as_str() {
+                let text = sanitize(s);
+                let text = js_trim(&text);
+                if !text.is_empty() && !text.starts_with('<') {
+                    push(Who::You, text.into());
+                }
+            }
+        }
+        Some("assistant") => {
+            let Some(blocks) = content.as_array() else {
+                return;
+            };
+            for group in blocks.chunk_by(|a, b| a["type"] == b["type"]).rev() {
+                match str_field(&group[0], "type") {
+                    Some("text") => {
+                        let parts: Vec<_> =
+                            group.iter().filter_map(|b| str_field(b, "text")).collect();
+                        let text = sanitize(&parts.join("\n\n"));
+                        if !js_trim(&text).is_empty() {
+                            push(Who::Assistant, js_trim(&text).into());
+                        }
+                    }
+                    Some("tool_use") => {
+                        for name in group.iter().rev().filter_map(|b| str_field(b, "name")) {
+                            let name = sanitize(name);
+                            if !js_trim(&name).is_empty() {
+                                push(Who::Tool, js_trim(&name).into());
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+pub fn follow_tail(path: &Path, max_bytes: u64, max_entries: usize) -> Vec<Entry> {
+    conversation_tail(Source::Claude, path, max_bytes, max_entries)
+        .map(|t| t.entries)
+        .unwrap_or_default()
 }
 
 /// Decode a raw line as UTF-8 (lossy, matching Node's stream decoding) and drop a trailing CR.
@@ -511,12 +781,102 @@ mod tests {
         path
     }
 
+    #[test]
+    fn a_title_that_names_an_event_is_still_a_title_in_both_reads() {
+        let line = serde_json::json!({"type":"custom-title","customTitle":"away_summary"});
+        let path = transcript("title-not-recap", &[line]);
+        let (listed, opened) = (tail(&path), detail(&path));
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(listed.custom.as_deref(), Some("away_summary"));
+        assert_eq!(opened.custom, listed.custom);
+    }
+
     fn prompt(text: &str) -> serde_json::Value {
         serde_json::json!({"type": "user", "promptSource": "typed", "message": {"content": text}})
     }
 
     fn said(text: &str) -> serde_json::Value {
         serde_json::json!({"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}})
+    }
+
+    #[test]
+    fn a_partial_reply_is_not_acknowledged_or_skipped_on_refresh() {
+        let path = transcript("split-reply", &[prompt("sample")]);
+        let before = std::fs::metadata(&path).unwrap().len();
+        let line = said("sample answer").to_string();
+        let write = |bytes: &[u8]| {
+            use std::io::Write;
+            std::fs::OpenOptions::new()
+                .append(true)
+                .open(&path)
+                .unwrap()
+                .write_all(bytes)
+                .unwrap();
+        };
+        write(&line.as_bytes()[..line.len() - 1]);
+        let end = || std::fs::metadata(&path).unwrap().len();
+        assert_eq!(detail(&path).read_through, Some(0));
+        assert_eq!(
+            appended_replies(Source::Claude, &path, before, end()).unwrap(),
+            (before, 0)
+        );
+        write(b"}");
+        let answer = end();
+        assert_eq!(detail(&path).read_through, Some(answer));
+        assert_eq!(
+            appended_replies(Source::Claude, &path, before, answer).unwrap(),
+            (answer, answer)
+        );
+        write(b"\n");
+        write(tool("Read").to_string().as_bytes());
+        assert_eq!(detail(&path).read_through, Some(answer + 1));
+        assert_eq!(
+            appended_replies(Source::Claude, &path, answer, end()).unwrap(),
+            (end(), 0)
+        );
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn a_cut_message_is_reassembled_without_reading_past_the_observed_eof() {
+        let text = "sample".repeat(100_000);
+        let mut bytes = format!("{}\n{}\n", prompt(&text), said("original end")).into_bytes();
+        let end = bytes.len() as u64;
+        bytes.extend(format!("{}\n", said("appended after the length check")).bytes());
+        let snapshot = read_tail_snapshot(
+            std::io::Cursor::new(bytes),
+            end,
+            Source::Claude,
+            CLI_TAIL_CAP,
+            usize::MAX,
+        )
+        .unwrap();
+        assert!(!snapshot.truncated);
+        let texts: Vec<_> = snapshot.entries.iter().map(|e| e.text.as_str()).collect();
+        assert_eq!(texts, [text.as_str(), "original end"]);
+    }
+
+    #[test]
+    fn ordinary_tool_results_do_not_enter_the_tail_json_parser() {
+        for (source, output) in [
+            (
+                Source::Claude,
+                r#"{"type":"user","message":{"content":[{"type":"tool_result","content":"sample"}]}}"#,
+            ),
+            (
+                Source::Copilot,
+                r#"{"type":"tool.execution_complete","data":{"result":"sample"}}"#,
+            ),
+            (
+                Source::Codex,
+                r#"{"type":"response_item","payload":{"type":"function_call_output","output":"sample"}}"#,
+            ),
+        ] {
+            assert!(
+                !tail_candidates(source).is_match(output.as_bytes()),
+                "{source:?}"
+            );
+        }
     }
 
     fn tool(name: &str) -> serde_json::Value {
@@ -541,9 +901,21 @@ mod tests {
         assert_eq!(
             got,
             vec![
-                Entry { who: Who::You, text: "fix the limiter".into() },
-                Entry { who: Who::Tool, text: "Read".into() },
-                Entry { who: Who::Claude, text: "Done — it was off by one.".into() },
+                Entry {
+                    who: Who::You,
+                    at: None,
+                    text: "fix the limiter".into()
+                },
+                Entry {
+                    who: Who::Tool,
+                    at: None,
+                    text: "Read".into()
+                },
+                Entry {
+                    who: Who::Assistant,
+                    at: None,
+                    text: "Done — it was off by one.".into()
+                },
             ],
             "tool results and command echoes are not things anyone said"
         );
@@ -570,7 +942,11 @@ mod tests {
         let path = transcript("window", &[padded, last.clone()]);
         let len = std::fs::metadata(&path).unwrap().len();
         let last_len = format!("{last}\n").len() as u64;
-        let only_last = vec![Entry { who: Who::Claude, text: "the end".into() }];
+        let only_last = vec![Entry {
+            who: Who::Assistant,
+            at: None,
+            text: "the end".into(),
+        }];
 
         // Cut anywhere inside the long line: only the whole line after it is read.
         for extra in [1, 7, 100, 3999] {
@@ -600,6 +976,10 @@ mod tests {
 /// reply carries no timestamp, where `tail()` keeps the previous value.
 #[derive(Debug, Default, Clone)]
 pub struct Detail {
+    pub model: Option<String>,
+    /// End of the reply rendered from this snapshot. Zero means a successful read without
+    /// a reply; an unreadable transcript has no cursor. Metadata alone never advances it.
+    pub read_through: Option<u64>,
     pub cwd: Option<String>,
     pub first: Option<String>,
     pub last: Option<String>,
@@ -650,19 +1030,30 @@ pub fn detail(path: &Path) -> Detail {
     // Claude Code writes one line per content block of a single API response, each repeating
     // the same `message.id` and the same `usage` object, so usage is counted once per id.
     let mut counted: HashSet<String> = HashSet::new();
+    let mut end = 0;
 
     loop {
         buf.clear();
         match reader.read_until(b'\n', &mut buf) {
-            Ok(0) | Err(_) => break,
+            Ok(0) => {
+                d.read_through.get_or_insert(0);
+                break;
+            }
+            Err(_) => break,
             Ok(_) => {}
         }
+        end += buf.len() as u64;
         let line = line_str(&buf);
 
         // Parsed here when the line carries usage, and reused by the reply branch below.
         let mut assistant: Option<Value> = None;
-        if line.contains("\"type\":\"assistant\"") && line.contains("\"usage\"") {
+        if line.contains("\"type\":\"assistant\"")
+            && (line.contains("\"usage\"") || line.contains("\"model\""))
+        {
             if let Ok(o) = serde_json::from_str::<Value>(&line) {
+                if let Some(model) = claude_model(&o) {
+                    d.model = Some(model);
+                }
                 if str_field(&o, "type") == Some("assistant") {
                     let msg = o.get("message");
                     if let Some(u) = msg.and_then(|m| m.get("usage")).filter(|u| u.is_object()) {
@@ -687,9 +1078,9 @@ pub fn detail(path: &Path) -> Detail {
                 if let Some(text) = away_recap(&o) {
                     d.recap = Some(text);
                     d.recap_ts = str_field(&o, "timestamp").map(str::to_string);
+                    continue;
                 }
             }
-            continue;
         }
 
         if line.contains("-title\"") {
@@ -708,7 +1099,6 @@ pub fn detail(path: &Path) -> Detail {
                     _ => {}
                 }
             }
-            continue;
         }
 
         // Auto-compact recap; keep the latest and strip the boilerplate preamble.
@@ -739,34 +1129,22 @@ pub fn detail(path: &Path) -> Detail {
             continue;
         }
 
-        if line.contains("\"type\":\"assistant\"") && line.contains("\"type\":\"text\"") {
+        if line.contains("\"assistant\"") && line.contains("\"text\"") {
             if let Some(o) = assistant.or_else(|| serde_json::from_str::<Value>(&line).ok()) {
                 if str_field(&o, "type") == Some("assistant") {
-                    if let Some(blocks) = o
-                        .get("message")
-                        .and_then(|m| m.get("content"))
-                        .and_then(Value::as_array)
-                    {
-                        let joined = blocks
-                            .iter()
-                            .filter(|b| str_field(b, "type") == Some("text"))
-                            .map(|b| str_field(b, "text").unwrap_or(""))
-                            .collect::<Vec<_>>()
-                            .join("\n\n");
-                        let text = sanitize(&joined);
-                        if !js_trim(&text).is_empty() {
-                            d.reply = Some(js_trim(&text).to_string());
-                            d.reply_ts = str_field(&o, "timestamp").map(str::to_string);
-                        }
-                        if d.cwd.is_none() {
-                            if let Some(c) = str_field(&o, "cwd").filter(|c| !c.is_empty()) {
-                                d.cwd = valid_path(c);
-                            }
+                    if let Some(text) = assistant_reply(&o) {
+                        d.reply = Some(text);
+                        d.read_through = Some(end);
+                        d.reply_ts = str_field(&o, "timestamp").map(str::to_string);
+                    }
+                    if d.cwd.is_none() {
+                        if let Some(c) = str_field(&o, "cwd").filter(|c| !c.is_empty()) {
+                            d.cwd = valid_path(c);
                         }
                     }
+                    continue;
                 }
             }
-            continue;
         }
 
         if line.contains("\"promptSource\":\"") {
