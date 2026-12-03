@@ -37,6 +37,8 @@ pub struct Item {
     pub dir: String,
     /// Which agent wrote it: decides how it is read, resumed and tagged.
     pub source: Source,
+    pub via_claude: bool,
+    pub rollout: Option<Box<Detail>>,
 
     pub first: Option<String>,
     pub first_ts: Option<String>,
@@ -72,7 +74,7 @@ impl Item {
     pub fn live<'a>(&self, processes: &'a crate::live::LiveMap) -> Option<&'a crate::live::Live> {
         match self.source {
             Source::Claude => processes.get(&self.id),
-            Source::Copilot => None,
+            Source::Copilot | Source::Codex => None,
         }
     }
 
@@ -99,6 +101,7 @@ pub fn read_detail(source: Source, file: &Path) -> Detail {
     match source {
         Source::Claude => parse::detail(file),
         Source::Copilot => crate::copilot::detail(file),
+        Source::Codex => crate::codex::detail(file),
     }
 }
 
@@ -121,17 +124,31 @@ pub fn load_claude(extra: &[PathBuf]) -> Vec<Item> {
 fn load_with(rows: &[Row], extra: &[PathBuf], settle: bool) -> Vec<Item> {
     let selected = discover::select(rows, CAP, extra);
     let parsed = parse_all(&selected);
+    let mut names = if selected.iter().any(|r| r.source == Source::Codex) {
+        crate::codex::names()
+    } else {
+        HashMap::new()
+    };
 
     let mut items: Vec<Item> = selected
         .into_iter()
         .zip(parsed)
-        .filter(|(_, (h, _))| h.first.is_some()) // skip empty (0-prompt) sessions
+        .filter(|(r, (h, _))| h.first.is_some() || r.source == Source::Codex)
         .map(|(row, (head, tail))| {
             let tail_named = tail.custom.is_some();
-            let custom = tail.custom.or(head.custom);
+            let custom = if row.source == Source::Codex {
+                names.remove(&row.id)
+            } else {
+                tail.custom.or(head.custom)
+            };
             let title = custom.clone().or_else(|| head.ai.clone());
-            let first = head.first.clone().unwrap_or_default();
-            let name = title.clone().unwrap_or(first);
+            let name = match (&title, &head.first) {
+                (Some(t), None) if tail.rollout.as_deref().is_none_or(|d| d.reply.is_none()) => {
+                    format!("{t} {}", crate::codex::UNREADABLE)
+                }
+                (Some(t), _) | (None, Some(t)) => t.clone(),
+                _ => crate::codex::UNREADABLE.into(),
+            };
             let open = tail.open;
             let reason = tail.reason;
             let recap = tail.recap;
@@ -148,9 +165,14 @@ fn load_with(rows: &[Row], extra: &[PathBuf], settle: bool) -> Vec<Item> {
                 size: row.size,
                 dir: match row.source {
                     Source::Claude => row.dir,
-                    Source::Copilot => crate::copilot::dir_for(head.cwd.as_deref()),
+                    Source::Copilot | Source::Codex => head.cwd.as_deref().map_or_else(
+                        || row.source.as_str().into(),
+                        |cwd| crate::copilot::dir_for(Some(cwd)),
+                    ),
                 },
                 source: row.source,
+                via_claude: head.via_claude,
+                rollout: tail.rollout,
                 first: head.first,
                 first_ts: head.first_ts,
                 cwd: head.cwd,
@@ -303,7 +325,7 @@ type Parsed = HashMap<PathBuf, (Stamp, parse::Head, parse::Tail)>;
 
 fn stamp(row: &Row) -> Stamp {
     let workspace = match row.source {
-        Source::Claude => None,
+        Source::Claude | Source::Codex => None,
         Source::Copilot => crate::copilot::workspace_mtime(&row.file),
     };
     (row.mtime, row.size, workspace)
@@ -347,6 +369,7 @@ fn parse_with(rows: &[Row], cache: &Mutex<Parsed>) -> Vec<(parse::Head, parse::T
                         (_, Source::Copilot) => {
                             (i, s, crate::copilot::head(f), crate::copilot::tail(f))
                         }
+                        (_, Source::Codex) => (i, s, crate::codex::head(f), crate::codex::tail(f)),
                     });
                 }
                 results.lock().expect("no worker panics").extend(local);
@@ -411,6 +434,7 @@ mod tests {
             Source::Copilot => format!(
                 r#"{{"type":"user.message","data":{{"content":"{prompt}"}},"timestamp":"2026-01-01T00:00:00Z"}}"#
             ),
+            Source::Codex => unreachable!("this helper makes Claude and Copilot fixtures"),
         };
         std::fs::write(&file, format!("{line}\n")).unwrap();
         row_for(file, source)
@@ -540,6 +564,8 @@ mod tests {
             size: 0,
             dir: project.into(),
             source: Source::Claude,
+            via_claude: false,
+            rollout: None,
             first: Some("hi".into()),
             first_ts: None,
             cwd: Some(cwd.into()),

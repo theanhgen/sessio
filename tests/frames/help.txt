@@ -41,7 +41,7 @@ transcript ● ○        written in the last 5 min / 24 h; not running
 unfinished ▶          your prompt got no reply · its recap says your move ·
                       Claude asked or proposed next (for 3 days) · uncommitted
                       changes in its folder (git WIP, newest session there)
-agent      copilot    GitHub Copilot CLI: no ^r, no ^k; CLI ref copilot:<id>
+agent      copilot/codex refs copilot:<id>, codex:<id>; no live, ^r, ^t or ^k
 === 104x26 ===
 sessio — keys and marks · any key closes
 ↑ ↓    switch project · ← → move session selection (→ reveals more)
@@ -66,7 +66,7 @@ transcript ● ○        written in the last 5 min / 24 h; not running
 unfinished ▶          your prompt got no reply · its recap says your move ·
                       Claude asked or proposed next (for 3 days) · uncommitted
                       changes in its folder (git WIP, newest session there)
-agent      copilot    GitHub Copilot CLI: no ^r, no ^k; CLI ref copilot:<id>
+agent      copilot/codex refs copilot:<id>, codex:<id>; no live, ^r, ^t or ^k
 === 160x40 ===
 sessio — keys and marks · any key closes
 ↑ ↓    switch project · ← → move session selection (→ reveals more)
@@ -91,7 +91,7 @@ transcript ● ○        written in the last 5 min / 24 h; not running
 unfinished ▶          your prompt got no reply · its recap says your move ·
                       Claude asked or proposed next (for 3 days) · uncommitted
                       changes in its folder (git WIP, newest session there)
-agent      copilot    GitHub Copilot CLI: no ^r, no ^k; CLI ref copilot:<id>
+agent      copilot/codex refs copilot:<id>, codex:<id>; no live, ^r, ^t or ^k
 === 50x12 ===
 sessio — keys and marks · any key closes
 ↑ ↓    switch project · ← → move session selectio…

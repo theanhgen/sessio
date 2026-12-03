@@ -13,6 +13,7 @@ pub enum Source {
     #[default]
     Claude,
     Copilot,
+    Codex,
 }
 
 impl Source {
@@ -21,6 +22,7 @@ impl Source {
         match self {
             Source::Claude => "claude",
             Source::Copilot => "copilot",
+            Source::Codex => "codex",
         }
     }
 
@@ -159,6 +161,7 @@ pub fn scan_all() -> Vec<Row> {
     // other machine's.
     if host().is_none() {
         rows.extend(crate::copilot::scan(&crate::copilot::root()));
+        rows.extend(crate::codex::scan(&crate::codex::home().join("sessions")));
     }
     rows.sort_by_key(|r| std::cmp::Reverse(r.mtime));
     rows
@@ -166,7 +169,19 @@ pub fn scan_all() -> Vec<Row> {
 
 /// The archive/search key of a transcript file, whichever source it belongs to.
 pub fn key_for_file(file: &Path) -> Option<String> {
-    key_for_file_in(file, &projects_root(), &crate::copilot::root())
+    let claude = projects_root();
+    if host().is_some() {
+        return file
+            .strip_prefix(claude)
+            .ok()
+            .map(|p| p.to_string_lossy().into_owned());
+    }
+    key_for_file_in(file, &claude, &crate::copilot::root()).or_else(|| {
+        crate::codex::key_for(
+            file.strip_prefix(crate::codex::home().join("sessions"))
+                .ok()?,
+        )
+    })
 }
 
 pub fn key_for_file_in(file: &Path, claude: &Path, copilot: &Path) -> Option<String> {
@@ -195,11 +210,23 @@ pub(crate) fn mtime_ms(meta: &fs::Metadata) -> i64 {
 pub fn select(rows: &[Row], cap: usize, extra: &[PathBuf]) -> Vec<Row> {
     let mut selected: Vec<Row> = rows.iter().take(cap).cloned().collect();
     if !extra.is_empty() {
+        let paths: std::collections::HashSet<_> = extra.iter().collect();
+        // A text hit may be an older rollout for the same thread. Load the displayed row even
+        // when neither copy made the browse cap.
+        let root = crate::codex::home().join("sessions");
+        let codex: std::collections::HashSet<_> = extra
+            .iter()
+            .filter_map(|p| crate::codex::key_for(p.strip_prefix(&root).ok()?))
+            .collect();
         let have: std::collections::HashSet<&Path> =
             selected.iter().map(|r| r.file.as_path()).collect();
         let add: Vec<Row> = rows
             .iter()
-            .filter(|r| !have.contains(r.file.as_path()) && extra.iter().any(|e| e == &r.file))
+            .filter(|r| {
+                !have.contains(r.file.as_path())
+                    && (paths.contains(&r.file)
+                        || (r.source == Source::Codex && codex.contains(&r.key)))
+            })
             .cloned()
             .collect();
         selected.extend(add);

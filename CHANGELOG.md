@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Codex CLI sessions join the list.** Browse and search dated rollouts, see prompts, replies
+  and token usage, and resume with `codex resume <id>` in the recorded folder. The dashboard
+  tags companion sessions `codex · via claude`. No SQLite dependency or writes to Codex's store.
 - **Target the right session when agents share an id.** `show`, `resume`, `reply`, `archive`,
   `unarchive` and `kill` accept `claude:<id>` and `copilot:<id>`. Unique bare prefixes still
   work; ambiguous ones list qualified candidates. `ls` prints unambiguous abbreviations and

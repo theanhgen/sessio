@@ -96,6 +96,7 @@ impl Fixture {
             .env("CLAUDE_CONFIG_DIR", self.root.join("claude"))
             // Never the real ~/.copilot, even for a developer who has set COPILOT_HOME.
             .env("COPILOT_HOME", self.root.join("copilot"))
+            .env("CODEX_HOME", self.root.join("codex"))
             .env("HOME", self.home())
             .current_dir(&self.root);
         c
@@ -170,6 +171,228 @@ fn with_copilot(f: &Fixture) {
             cp_event("session.task_complete", json!({"summary": "Fixed the lexer."}), "2026-09-01T11:00:03.000Z"),
         ],
     );
+}
+
+fn rollout(f: &Fixture, day: &str, id: &str, events: &[Value]) -> PathBuf {
+    let dir = f.root.join("codex/sessions/2026/01").join(day);
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join(format!("rollout-2026-01-{day}T08-00-00-{id}.jsonl"));
+    fs::write(
+        &file,
+        events.iter().map(|e| format!("{e}\n")).collect::<String>(),
+    )
+    .unwrap();
+    file
+}
+
+fn codex_message(role: &str, block: &str, text: &str) -> Value {
+    json!({"type":"response_item","timestamp":"2026-01-03T08:01:00Z",
+        "payload":{"type":"message","role":role,"content":[{"type":block,"text":text}]}})
+}
+
+#[test]
+fn codex_rollouts_list_once_and_show_visible_messages_and_latest_usage() {
+    let f = Fixture::new("codex-read");
+    let old = rollout(
+        &f,
+        "01",
+        D,
+        &[codex_message("user", "input_text", "Old copy")],
+    );
+    fs::File::options()
+        .write(true)
+        .open(old)
+        .unwrap()
+        .set_modified(SystemTime::now() - Duration::from_secs(3600))
+        .unwrap();
+    let usage = |input| {
+        json!({"type":"event_msg","payload":{"type":"token_count","info":{
+        "total_token_usage":{"input_tokens":input,"cached_input_tokens":4,"output_tokens":7},
+        "last_token_usage":{"input_tokens":1,"output_tokens":2}}}})
+    };
+    let path = rollout(
+        &f,
+        "03",
+        D,
+        &[
+            json!({"type":"session_meta","payload":{"id":D,"cwd":f.work("alpha"),"originator":"Claude Code",
+              "git":{"branch":"sample-branch"},"unknown_field":"metadata-only-needle"}}),
+            codex_message("developer", "input_text", "metadata-only-needle"),
+            codex_message(
+                "user",
+                "input_text",
+                "<environment_context>metadata-only-needle</environment_context>",
+            ),
+            codex_message("user", "input_text", "Compare samples"),
+            json!({"type":"event_msg","payload":{"type":"user_message","message":"Compare samples"}}),
+            usage(10),
+            json!({"type":"future","padding":".".repeat(70_000)}),
+            codex_message("user", "input_text", "Check the index"),
+            json!({"type":"new_event","payload":{"text":"metadata-only-needle"}}),
+            json!({"type":"response_item","payload":{"type":"custom_tool_call","input":"tool-only-needle"}}),
+            codex_message("assistant", "output_text", "Found the rollout-only-needle"),
+            usage(30),
+            json!({"type":"event_msg","payload":{"type":"token_count","info":null}}),
+        ],
+    );
+    fs::write(f.root.join("codex/session_index.jsonl"), format!(
+        "{{\"id\":\"{D}\",\"thread_name\":\"Old name\"}}\ninvalid\n{{\"id\":\"{D}\",\"thread_name\":\"Sample review\"}}\n"
+    )).unwrap();
+    let rows = f.json(&["ls", "--json"]);
+    let hits: Vec<_> = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|v| v["source"] == "codex")
+        .collect();
+    assert_eq!(hits.len(), 1);
+    let row = hits[0];
+    assert_eq!(row["ref"], format!("codex:{D}"));
+    assert_eq!(row["via"], "claude");
+    assert_eq!(row["title"], "Sample review");
+    assert_eq!(row["first_prompt"], "Compare samples");
+    assert_eq!(row["project"], "alpha");
+    assert_eq!(row["branch"], "sample-branch");
+    assert_eq!(row["transcript"], path.to_str().unwrap());
+    let shown = f.json(&["show", "codex:dddd", "--json"]);
+    assert_eq!(shown["prompts"], 2);
+    assert_eq!(shown["last_prompt"], "Check the index");
+    assert_eq!(shown["last_reply"], "Found the rollout-only-needle");
+    assert_eq!(
+        shown["tokens"],
+        json!({"input":26,"output":7,"cache_read":4,"cache_write":0})
+    );
+    let tail = sessio::codex::tail(&path).rollout.unwrap();
+    assert_eq!(tail.count, 1, "the early prompt is outside the tail window");
+    assert_eq!(tail.last.as_deref(), shown["last_prompt"].as_str());
+    assert_eq!(tail.reply.as_deref(), shown["last_reply"].as_str());
+    assert_eq!(json!(tail.tokens), shown["tokens"]);
+    assert_eq!(f.ids(&["find", "Sample review", "--json"]), [D]);
+    if sessio::search::rg_path().is_some() {
+        for needle in ["rollout-only-needle", "tool-only-needle"] {
+            assert_eq!(f.ids(&["find", "--text", needle, "--json"]), [D]);
+        }
+        assert!(f
+            .ids(&["find", "--text", "metadata-only-needle", "--json"])
+            .is_empty());
+        fs::create_dir_all(f.root.join("claude/.sessio/hosts/sample-peer/projects")).unwrap();
+        assert!(f
+            .ids(&[
+                "find",
+                "--text",
+                "rollout-only-needle",
+                "--host",
+                "sample-peer",
+                "--json"
+            ])
+            .is_empty());
+    }
+}
+
+#[test]
+fn unrecognized_codex_rollout_stays_in_the_list_without_inventing_a_prompt() {
+    let f = Fixture::new("codex-unknown");
+    rollout(
+        &f,
+        "02",
+        D,
+        &[
+            json!({"type":"future","payload":{"id":D}}),
+            json!({"type":"response_item"}),
+        ],
+    );
+    let row = f.json(&["show", "--json", "codex:dddd"]);
+    assert_eq!(row["title"], "(unreadable codex session)");
+    assert!(row["first_prompt"].is_null() && row["cwd"].is_null() && row["tokens"].is_null());
+    assert!(row.get("via").is_none());
+    fs::write(
+        f.root.join("codex/session_index.jsonl"),
+        format!("{{\"id\":\"{D}\",\"thread_name\":\"Sample review\"}}\n"),
+    )
+    .unwrap();
+    assert_eq!(
+        f.json(&["show", "--json", "codex:dddd"])["title"],
+        "Sample review (unreadable codex session)"
+    );
+}
+
+#[test]
+fn codex_text_match_in_an_older_copy_loads_one_thread_beyond_the_browse_cap() {
+    if sessio::search::rg_path().is_none() {
+        return;
+    }
+    let f = Fixture::new("codex-cap");
+    let ago = SystemTime::now() - Duration::from_secs(86_400);
+    for (day, prompt, when) in [
+        ("01", "older-only-needle", ago - Duration::from_secs(1)),
+        ("02", "Newest copy", ago),
+    ] {
+        let file = rollout(&f, day, D, &[codex_message("user", "input_text", prompt)]);
+        fs::File::options()
+            .write(true)
+            .open(file)
+            .unwrap()
+            .set_modified(when)
+            .unwrap();
+    }
+    let dir = f.root.join("claude/projects/sample");
+    fs::create_dir_all(&dir).unwrap();
+    for n in 0..sessio::discover::CAP {
+        fs::write(dir.join(format!("sample-{n}.jsonl")), "").unwrap();
+    }
+    assert!(!f.ids(&["ls", "--json", "-n", "0"]).contains(&D.to_string()));
+    assert_eq!(
+        f.ids(&["find", "--text", "older-only-needle", "--json"]),
+        [D]
+    );
+}
+
+#[test]
+fn codex_resume_uses_its_own_program_even_when_claude_has_the_same_id() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = Fixture::new("codex-target");
+    let cwd = f.work("alpha");
+    rollout(
+        &f,
+        "02",
+        A,
+        &[
+            json!({"type":"session_meta","payload":{"id":A,"cwd":cwd}}),
+            codex_message("user", "input_text", "Sample review"),
+        ],
+    );
+    let _decoy = Decoy::start(&f, A, "busy");
+    assert!(stderr(&f.run(&["show", A])).contains("qualified"));
+    assert!(f.json(&["show", "codex:aaaa", "--json"])["running"].is_null());
+    let fake = f.root.join("codex-bin");
+    fs::create_dir(&fake).unwrap();
+    fs::write(
+        fake.join("codex"),
+        "#!/bin/sh\npwd -P\nprintf '%s\\n' \"$@\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(fake.join("codex"), fs::Permissions::from_mode(0o755)).unwrap();
+    let command = f.ok(&["resume", "--print", "codex:aaaa"]);
+    let out = Command::new("/bin/sh")
+        .args(["-c", &command])
+        .env("PATH", &fake)
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        format!("{}\nresume\n{A}\n", cwd.display())
+    );
+    assert!(stderr(&f.run(&["reply", "codex:aaaa", "Sample"])).contains("Claude-only"));
+    assert!(stderr(&f.run(&["kill", "codex:aaaa"])).contains("Claude-only"));
+    f.ok(&["archive", "codex:aaaa"]);
+    assert_eq!(
+        f.json(&["ls", "--archived", "--json"])[0]["source"],
+        "codex"
+    );
+    assert!(!f.json(&["show", "claude:aaaa1111", "--json"])["archived"]
+        .as_bool()
+        .unwrap());
 }
 
 fn stderr(o: &Output) -> String {

@@ -39,8 +39,9 @@ const PROJECT_MAX: usize = 20;
 
 pub fn usage() -> String {
     format!(
-        "sessio {} — find and resume past Claude Code and Copilot CLI sessions.
-GitHub Copilot CLI sessions (~/.copilot) are listed too, tagged `copilot`.
+        "sessio {} — find and resume past Claude Code, Copilot CLI and Codex CLI sessions.
+Codex rollouts (~/.codex/sessions) are tagged `codex`; `via claude` marks the companion.
+Running detection, reply, follow and kill are Claude-only.
 
 USAGE:
   sessions                          browse and resume (interactive)
@@ -86,7 +87,7 @@ FILTERS (ls, find):
   --host <name>          read a pulled machine instead of this one (ls, find,
                          show, digest and the dashboard); read-only
 
-A <ref> is claude:<id> or copilot:<id>. A unique id or prefix also works.
+A <ref> is claude:<id>, copilot:<id> or codex:<id>. A unique id or prefix also works.
 ls prints a safe abbreviation; JSON rows give the full ref. For a pulled row,
 pass its --host separately.
 Marks: ◆ waiting on you · ◉ running · ▶ unfinished
@@ -354,12 +355,12 @@ impl Catalog {
     fn resolve(&self, arg: &str) -> Result<&discover::Row, Fail> {
         let (source, id) = match arg.split_once(':') {
             Some((name, id)) => {
-                let source = [Source::Claude, Source::Copilot]
+                let source = [Source::Claude, Source::Copilot, Source::Codex]
                     .into_iter()
                     .find(|s| s.as_str() == name)
                     .ok_or_else(|| {
                         usage_err(format!(
-                            "unknown session source '{name}' (claude or copilot)"
+                            "unknown session source '{name}' (claude, copilot or codex)"
                         ))
                     })?;
                 (Some(source), id)
@@ -845,7 +846,7 @@ fn digest(o: &Opts) -> Result<(), Fail> {
         .filter_map(|(i, it)| {
             let a = match it.source {
                 Source::Claude => parse::activity(&it.file, since),
-                Source::Copilot => return None,
+                Source::Copilot | Source::Codex => return None,
             };
             (!a.prompts.is_empty() || !a.files.is_empty()).then_some((i, a))
         })
@@ -1247,8 +1248,10 @@ struct SessionJson<'a> {
     /// The machine it ran on, under `--host`; absent for this one.
     #[serde(skip_serializing_if = "Option::is_none")]
     host: Option<&'static str>,
-    /// `claude` or `copilot`: which agent wrote the session, and so which one resumes it.
+    /// Which agent wrote the session, and so which one resumes it.
     source: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    via: Option<&'static str>,
     title: &'a str,
     project: &'a str,
     cwd: Option<&'a str>,
@@ -1282,6 +1285,7 @@ fn session_json<'a>(w: &'a World, it: &'a Item, title: &'a str) -> SessionJson<'
         r#ref: it.reference(),
         host: discover::host(),
         source: it.source.as_str(),
+        via: it.via_claude.then_some("claude"),
         title,
         project: &it.project,
         cwd: it.cwd.as_deref(),

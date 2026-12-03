@@ -75,13 +75,15 @@ fn item(n: usize, s: &S) -> Item {
         size: 8_000 + n as u64 * 5_300,
         dir: s.project.into(),
         source: s.source,
+        via_claude: false,
+        rollout: None,
         first: Some(s.first.into()),
         first_ts: None,
         // Never a real folder: `^g` and git must have nothing to ask about.
         cwd: Some(format!("/nonexistent/code/{}", s.project)),
         branch: Some(if n.is_multiple_of(2) { "main" } else { "feat/limiter" }.into()),
-        custom: None,
-        ai: Some(s.name.into()),
+        custom: (s.source == Source::Codex).then(|| s.name.into()),
+        ai: (s.source != Source::Codex).then(|| s.name.into()),
         tail_named: false,
         open: s.open.is_some(),
         open_reason: s.open,
@@ -434,6 +436,26 @@ fn scenes() -> Vec<(&'static str, Scene)> {
             let mut app = standard();
             select_session(&mut app, "triage flaky CI job");
             app.begin_reply(); // refused: reply is Claude-only
+            app
+        }),
+        ("codex", |_, _| {
+            let mut app = app_of(&[
+                S {
+                    source: Source::Codex,
+                    first: "Check the sample catalog",
+                    last: "Compare the two indexes",
+                    recap: None,
+                    reply: "Both indexes contain the same entries.".into(),
+                    count: 2,
+                    ..S::new("catalog", "Compare sample indexes", 12)
+                },
+                S {
+                    source: Source::Codex,
+                    recap: None,
+                    ..S::new("catalog", "Review samples", 20)
+                },
+            ]);
+            app.items[0].via_claude = true;
             app
         }),
         ("unicode", |_, _| {

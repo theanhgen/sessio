@@ -19,6 +19,7 @@ pub(crate) const TAIL_WINDOW: u64 = 65536;
 
 #[derive(Debug, Default, Clone)]
 pub struct Head {
+    pub via_claude: bool,
     pub first: Option<String>,
     pub first_ts: Option<String>,
     pub cwd: Option<String>,
@@ -57,6 +58,8 @@ impl OpenReason {
 
 #[derive(Debug, Default, Clone)]
 pub struct Tail {
+    /// Codex messages and usage from the bounded tail, until the full preview lands.
+    pub rollout: Option<Box<Detail>>,
     pub custom: Option<String>,
     pub open: bool,
     pub reason: Option<OpenReason>,

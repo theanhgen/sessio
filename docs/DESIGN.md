@@ -82,7 +82,7 @@ words of its title, quoted, at most `TARGET_MAX = 32` columns (`target()`).
   that arrives later (a reply, a `^k`, a session un-archiving itself) names the one it is about,
   not the one highlighted (`a_reply_names_its_session_when_it_lands_after_you_moved`). Messages
   about a folder (`^g`, `^n`) name the folder or repo instead.
-- **A target is not a bare id.** Commands accept `claude:<id>` and `copilot:<id>` within one
+- **A target is not a bare id.** Commands accept `claude:<id>`, `copilot:<id>` and `codex:<id>` within one
   host scope. A unique prefix still works; an ambiguous one lists qualified candidates. JSON
   returns the full `ref`, plus `host` on a pulled copy. If Claude and Copilot used the same id,
   only the Claude row can inherit a Claude pid, and a draft or failed reply stays with its
@@ -132,6 +132,7 @@ glyphs are pairwise distinct.
 | `🗄` | archived | tab `🗄️ archived` (with U+FE0F: terminals draw `🗄` two cells wide, and only that form measures as two), preview line | hidden locally by `^a`; comes back when written to again | dim |
 | `⌂` | everything | tab `⌂ everything` | all sessions not archived | dim / selection |
 | `copilot` | — | tab and preview tag | written by GitHub Copilot CLI | agent tag |
+| `codex` | — | tab and preview tag | Codex rollout; `codex · via claude` for `session_meta.payload.originator == "Claude Code"` | agent tag |
 | `stale` | stale | preview `◉ running · stale · idle Nd · pid · tty`, key bar `^k end-stale` | running but idle for more than 48 hours; `^k` can end it | dim |
 | `◌` | ended | follow header | the followed session stopped running | attention |
 | `⏳` | sending | tab mark, preview `⏳ sending "…"`, pending feedback | a `^r` reply is on its way to this session | primary text |
@@ -162,7 +163,7 @@ written a minute ago with nothing attached says `not running`, and a stale proce
 
 `?` shows the keys, then the status legend grouped by what each mark is evidence of: **process**
 (`◆ waiting`, `◉ running`, `stale`), **transcript** (`●` `○`, not running), **unfinished** (`▶`
-and its four reasons) and **agent** (`copilot`). It fits 80x24; a shorter window ends on
+and its four reasons) and **agent** (`copilot`, `codex`). It fits 80x24; a shorter window ends on
 `… a taller window shows the rest`. The `↵` line says what happens on a running session under
 Ghostty (switch to its terminal by tty) and elsewhere (say its pid · tty); it must not promise to
 focus or raise a window.
@@ -267,7 +268,7 @@ Invariants:
   before a rename must not replace the new title on refresh.
 - **Key bar shedding**: hints drop from the highest priority number down until the bar fits (the
   flash no longer competes for it). A key that acts on the highlighted session (`←→`, `↵`, `^o`,
-  `^r`, `^a`, `⇥`, `^t follow`, `^g`) is offered only while there is one, and `^r` only on a
+  `^r`, `^a`, `⇥`, `^t follow`, `^g`) is offered only while there is one, and `^r` and `^t` only on a
   Claude session:
 
   | Priority | Hints |
@@ -323,18 +324,38 @@ Invariants:
 - Times are one format everywhere: `22m`, `3h`, `2d`.
 - **Feedback** lasts `FLASH = 5s` and the list refreshes every `REFRESH = 2s`.
 
+## Codex storage
+
+Read only dated `$CODEX_HOME/sessions/YYYY/MM/DD/rollout-…-<uuid>.jsonl` files. One row per
+thread id, newest copy first; a later `session_index.jsonl` name wins. `session_meta` supplies
+the cwd and companion tag. Count visible `response_item` messages, not their `event_msg` echoes.
+The bounded tail supplies recent messages and usage before the selected row's full read lands.
+Use the last cumulative `token_count`, not the sum of snapshots: assign cached input to
+`cache_read`, the rest to `input`, and leave `cache_write` zero. Live status is unknown.
+
+**Why rollouts only (2026-12-03).** A read-only local check found 54 legacy and 165 paginated
+threads. All 219 had a matching readable rollout with user-role text. All 109 paginated threads
+with an assistant item in SQLite also had assistant text in the rollout; no projected thread
+was missing from the index. This is coverage on one installation, not a Codex format guarantee.
+
+**Follow-up for SQLite-only bodies:** if rollouts stop covering threads, use `state_5.sqlite`
+for native history mode and cwd, `thread_history_1.sqlite` for paginated items, and any matching
+rollout for missing fields such as the token breakdown. Merge by thread id. Open both databases
+through SQLite with `?mode=ro` so the WAL is visible; never copy just the main file. No SQLite
+reader or dependency ships on this evidence.
+
 ## Search states
 
 The query row and an empty list share one `QueryState`, so they cannot disagree. The row is
 `🔍 <query>▏  <mode> · <found>`; the mode is dim, the count takes the role in the table. A filter
 covers the selected tab, which the panel's highlight names, so the query row does not repeat
 it; text search, which reaches past the tab, says `all sessions` (or the tab it is counting in). Typing filters the `CAP = 300` newest sessions in the selected tab by title, project and
-first prompt; `^f` reads every transcript on disk (Claude and Copilot), past the cap, and loads
+first prompt; `^f` reads every supported local transcript (Claude, Copilot and Codex), past the cap, and loads
 what it finds.
 
 | State | Query row | Session strip (empty list) | Advice under it |
 |---|---|---|---|
-| No sessions at all | `type to filter` | `no sessions yet` | where sessio reads from; start `claude` or `copilot` |
+| No sessions at all | `type to filter` | `no sessions yet` | where sessio reads from; start `claude`, `copilot` or `codex` |
 | Empty tab, no query | `type to filter` | `no sessions here` | `↑↓` picks another project |
 | Filter, literal | `filter · N matches` | — | — |
 | Filter, fuzzy fallback | `filter · N fuzzy matches · none exact` (dim) | — | — |

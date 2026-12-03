@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>sessio — find and continue your coding-agent sessions</title>
-<meta name="description" content="Find the Claude Code or Copilot CLI session you left, see where it stopped, and pick it back up in the right folder. A terminal dashboard plus a CLI with --json for scripts and agents, and it saves and restores your Ghostty windows.">
+<meta name="description" content="Find the Claude Code, Copilot CLI or Codex CLI session you left, see where it stopped, and pick it back up in the right folder. A terminal dashboard plus a CLI with --json for scripts and agents, and it saves and restores your Ghostty windows.">
 <meta property="og:title" content="sessio">
 <meta property="og:description" content="Find the coding-agent session you left, see where it stopped, and pick it back up.">
 <meta property="og:type" content="website">
@@ -303,7 +303,7 @@
 
   <main id="top">
   <header>
-    <p class="eyebrow">For Claude Code and Copilot CLI</p>
+    <p class="eyebrow">For Claude Code, Copilot CLI and Codex CLI</p>
     <h1>Find the coding-agent session you left, and <span class="u"><span class="nw"><span class="dot" aria-hidden="true"></span>pick</span> it back up</span>.</h1>
     <p class="tagline">A terminal dashboard of every session on your machine: what each one was, where it stopped, whether it is waiting on you — and one key to resume it in the folder it ran in.</p>
 
@@ -406,6 +406,7 @@ The demo needs JavaScript. Everything else on this page does not.</noscript></pr
           <li><b>⏸ open</b> collects unfinished work; <b>◆ waiting</b> appears while a running session is stopped on a question or permission prompt.</li>
           <li><b><kbd>^a</kbd> archives</b> what you are done with; a session you work in again comes back on its own.</li>
           <li><b>GitHub Copilot CLI</b> sessions are listed beside Claude's, tagged <code>copilot</code>.</li>
+          <li><b>Codex CLI</b> rollouts are tagged <code>codex</code>, or <code>codex · via claude</code> for companion sessions. Resume one with <code>codex resume &lt;id&gt;</code> in its folder. Running detection, reply, follow and kill are Claude-only.</li>
         </ul>
       </div>
       <div class="card">
@@ -450,7 +451,7 @@ The demo needs JavaScript. Everything else on this page does not.</noscript></pr
 <span class="p">$ </span>sessions layout restore        <span class="c"># after a reboot</span></pre>
       <div>
         <ul class="plain">
-          <li><b>Session refs</b> look like <code>claude:&lt;id&gt;</code> or <code>copilot:&lt;id&gt;</code>. A unique prefix still works. Copy the abbreviation from <code>ls</code> or the full <code>ref</code> from JSON; for a pulled copy, pass its <code>--host</code> too.</li>
+          <li><b>Session refs</b> look like <code>claude:&lt;id&gt;</code>, <code>copilot:&lt;id&gt;</code> or <code>codex:&lt;id&gt;</code>. A unique prefix still works. Copy the abbreviation from <code>ls</code> or the full <code>ref</code> from JSON; for a pulled copy, pass its <code>--host</code> too.</li>
           <li><b>Filters</b> for <code>ls</code> and <code>find</code>: <code>--project</code>, <code>--here</code>, <code>--open</code>, <code>--running</code>, <code>--waiting</code>, <code>--archived</code>, <code>--limit</code>.</li>
           <li><b><code>--json</code></b> on <code>ls</code>, <code>find</code> and <code>show</code>: why a session is open, the process running it, whether it is archived, its transcript path; <code>show</code> adds token totals. <code>kill</code> and <code>layout show</code> take it too.</li>
           <li><b>Layout</b> (macOS, Ghostty 1.3+): <code>layout save</code> remembers every window, tab and split and the Claude session in each pane; <code>restore</code> reopens them and resumes each session in its place. <code>layout save --auto</code>, run from a Claude Code hook, keeps it saved without you.</li>
@@ -521,7 +522,7 @@ The demo needs JavaScript. Everything else on this page does not.</noscript></pr
     <div class="two">
       <div>
         <ul class="plain">
-          <li><b>Claude Code or GitHub Copilot CLI</b>, with <code>claude</code> or <code>copilot</code> on your PATH — it is what sessio resumes.</li>
+          <li><b>Claude Code, GitHub Copilot CLI or Codex CLI</b>, with its command on your PATH to resume.</li>
           <li><b>macOS or Linux.</b></li>
           <li><b>Node.js ≥ 16</b>, only to install from npm. sessio is a native binary; Homebrew and <code>cargo install</code> need no Node at all.</li>
         </ul>
@@ -535,6 +536,7 @@ The demo needs JavaScript. Everything else on this page does not.</noscript></pr
           <li><b>terminal-notifier</b> (macOS), so a click on a waiting notification opens that session's window.</li>
           <li><b>gh</b>, signed in, for <kbd>^g</kbd> GitHub issues.</li>
           <li><b>GitHub Copilot CLI</b>: if <code>~/.copilot</code> exists, its sessions are listed too.</li>
+          <li><b>Codex CLI</b>: dated rollouts under <code>$CODEX_HOME/sessions</code> (default <code>~/.codex/sessions</code>), read-only.</li>
         </ul>
       </div>
     </div>

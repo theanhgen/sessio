@@ -2,8 +2,8 @@
  projects  │ type · ? help · esc quit
  ⌂ everyt… │ 🔍 ▏  type to filter
            │   no sessions yet
-           │   sessio reads Claude Code (~/.claude/projects…
-           │   Start claude or copilot in a folder; it show…
+           │   Reads ~/.claude/projects, ~/.copilot/session…
+           │   Start claude, copilot or codex in a folder;…
            │
            │
            │
@@ -21,8 +21,8 @@
  projects  │ type · ^f search-in-text · ? help · esc quit · live
  ⌂ everyt… │ 🔍 ▏  type to filter
            │   no sessions yet
-           │   sessio reads Claude Code (~/.claude/projects) and Copilot CLI (~…
-           │   Start claude or copilot in a folder; it shows up here within 2s.
+           │   Reads ~/.claude/projects, ~/.copilot/session-state and ~/.codex/…
+           │   Start claude, copilot or codex in a folder; it shows up here wit…
            │
            │
            │
@@ -46,8 +46,8 @@
  ↑↓ projects 24h all  │ type · ^f search-in-text · ? help · esc quit · live
  ⌂ everything  ·   0  │ 🔍 ▏  type to filter
                       │   no sessions yet
-                      │   sessio reads Claude Code (~/.claude/projects) and Copilot CLI (~/.copilot).
-                      │   Start claude or copilot in a folder; it shows up here within 2s.
+                      │   Reads ~/.claude/projects, ~/.copilot/session-state and ~/.codex/sessions.
+                      │   Start claude, copilot or codex in a folder; it shows up here within 2s.
                       │
                       │
                       │
@@ -73,8 +73,8 @@
  ↑↓ projects  24h all  │ type · ^f search-in-text · ? help · esc quit · live
  ⌂ everything   ·   0  │ 🔍 ▏  type to filter
                        │   no sessions yet
-                       │   sessio reads Claude Code (~/.claude/projects) and Copilot CLI (~/.copilot).
-                       │   Start claude or copilot in a folder; it shows up here within 2s.
+                       │   Reads ~/.claude/projects, ~/.copilot/session-state and ~/.codex/sessions.
+                       │   Start claude, copilot or codex in a folder; it shows up here within 2s.
                        │
                        │
                        │
@@ -114,8 +114,8 @@
  projects  │ type · ? help · esc quit
  ⌂ everyt… │ 🔍 ▏  type to filter
            │   no sessions yet
-           │   sessio reads Claude Code (~/.claud…
-           │   Start claude or copilot in a folde…
+           │   Reads ~/.claude/projects, ~/.copil…
+           │   Start claude, copilot or codex in…
            │
            │
            │

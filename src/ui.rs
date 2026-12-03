@@ -533,7 +533,15 @@ impl App {
         if self.items[i].source != Source::Claude {
             // `claude -p --resume` is the only headless turn there is; Copilot has no equivalent
             // sessio drives.
-            self.say(Tone::Warning, format!("{who} is a Copilot session: ^r is Claude-only · ↵ resumes"));
+            let agent = if self.items[i].source == Source::Codex {
+                "Codex"
+            } else {
+                "Copilot"
+            };
+            self.say(
+                Tone::Warning,
+                format!("{who} is a {agent} session: ^r is Claude-only · ↵ resumes"),
+            );
         } else if let Some(live) = self.items[i].live(&self.live) {
             // The guard ↵ already uses: there is no safe way to put text into the stdin of a
             // `claude` someone is sitting in front of.
@@ -1976,7 +1984,7 @@ fn header(app: &App, cols: usize) -> Line<'static> {
     }
     if app.follow.is_some() {
         segs.push(Seg { p: 4, t: Cow::Borrowed("^t unfollow"), accent: true });
-    } else if sel.is_some() {
+    } else if sel.is_some_and(|it| it.source == Source::Claude) {
         segs.push(Seg { p: 5, t: Cow::Borrowed("^t follow"), accent: false });
     }
     if acts.is_some() {
@@ -2258,8 +2266,8 @@ fn empty_state(app: &App, state: &QueryState) -> (String, Vec<String>) {
         QueryState::NoSessions => (
             "no sessions yet".into(),
             vec![
-                "sessio reads Claude Code (~/.claude/projects) and Copilot CLI (~/.copilot).".into(),
-                "Start claude or copilot in a folder; it shows up here within 2s.".into(),
+                "Reads ~/.claude/projects, ~/.copilot/session-state and ~/.codex/sessions.".into(),
+                "Start claude, copilot or codex in a folder; it shows up here within 2s.".into(),
             ],
         ),
         QueryState::Browse => ("no sessions here".into(), vec!["↑↓ picks another project".into()]),
@@ -2286,7 +2294,7 @@ fn empty_state(app: &App, state: &QueryState) -> (String, Vec<String>) {
         QueryState::Text { total: 0, .. } => (
             format!("no session's text contains \"{q}\""),
             vec![
-                "searched every Claude and Copilot transcript on disk".into(),
+                "searched every transcript in the selected session stores".into(),
                 "esc goes back to filtering · edit the query and ^f again".into(),
             ],
         ),
@@ -2423,7 +2431,11 @@ fn tab_marks(app: &App, it: &Item, sel: Option<Style>) -> Vec<Span<'static>> {
 
 /// The small tag a session from another agent carries; Claude's, the default, carry none.
 fn source_tag(it: &Item) -> Option<&'static str> {
-    (it.source != Source::Claude).then(|| it.source.as_str())
+    match it.source {
+        Source::Claude => None,
+        Source::Codex if it.via_claude => Some("codex · via claude"),
+        source => Some(source.as_str()),
+    }
 }
 
 /// The sessions as browser tabs: one row, each tab as wide as what it has to say, the strip
@@ -2652,9 +2664,9 @@ fn preview(
     } else {
         "unnamed"
     };
-    let tokens = it
-        .detail
-        .as_ref()
+    let detail = it.detail.as_ref();
+    let messages = detail.or(it.rollout.as_deref());
+    let tokens = messages
         .and_then(|d| d.tokens.as_ref())
         .map(|t| format!("tokens {} · ", tokens_fmt(t)))
         .unwrap_or_default();
@@ -2664,8 +2676,6 @@ fn preview(
         about = format!("{tokens}{} file", size_fmt(it.size));
     }
     parts.push(Part { id: "about", shed: Some(1), lines: vec![fact(Span::styled(about, dim()))] });
-
-    let detail = it.detail.as_ref();
 
     // The recap is newer, shorter and says whose move it is — prefer it over the compact
     // summary. The full read supersedes the tail read once it lands.
@@ -2720,7 +2730,7 @@ fn preview(
         let first = it.first.as_deref().unwrap_or("");
         let lines = plain_block(label.trim_end(), dim(), first, labels, prose, 2);
         parts.push(Part { id: "first", shed: Some(2), lines });
-        if let Some(d) = detail.filter(|d| d.count > 1) {
+        if let Some(d) = messages.filter(|d| d.count > 1 || (detail.is_none() && d.last.is_some() && d.last != it.first)) {
             let label = format!("last {}", d.last_ts.as_deref().map(since).unwrap_or_default());
             let last = d.last.as_deref().unwrap_or("");
             let lines = plain_block(label.trim_end(), dim(), last, labels, prose, 2);
@@ -2729,8 +2739,11 @@ fn preview(
     }
 
     // The latest reply, rendered whole: its window scrolls over it rather than cutting it.
-    let reply = detail.and_then(|d| d.reply.as_deref()).map(|r| {
-        let ts = detail.and_then(|d| d.reply_ts.as_deref()).map(since).unwrap_or_default();
+    let reply = messages.and_then(|d| d.reply.as_deref()).map(|r| {
+        let ts = messages
+            .and_then(|d| d.reply_ts.as_deref())
+            .map(since)
+            .unwrap_or_default();
         let label = format!("reply {ts}").trim_end().to_string();
         let body = md_body(&label, theme::voice(), r, labels, prose, |l| l);
         (label, body)
@@ -3017,7 +3030,15 @@ fn state_segments(app: &App, it: &Item, now: i64) -> Vec<StateSeg> {
         } else {
             v.push((format!("updated {ago}"), dim()));
         }
-        v.push(("not running".into(), dim()));
+        v.push((
+            if it.source == Source::Codex {
+                "live status unknown"
+            } else {
+                "not running"
+            }
+            .into(),
+            dim(),
+        ));
         return v;
     };
     if live.needs_you() {
@@ -3368,7 +3389,7 @@ fn help_lines(cols: usize, rows: usize) -> Vec<Line<'static>> {
         group("unfinished", Span::styled("▶", theme::attention()), "your prompt got no reply · its recap says your move ·"),
         group("", Span::raw(""), "Claude asked or proposed next (for 3 days) · uncommitted"),
         group("", Span::raw(""), "changes in its folder (git WIP, newest session there)"),
-        group("agent", Span::styled("copilot", theme::agent_tag()), "GitHub Copilot CLI: no ^r, no ^k; CLI ref copilot:<id>"),
+        group("agent", Span::styled("copilot/codex ", theme::agent_tag()), "refs copilot:<id>, codex:<id>; no live, ^r, ^t or ^k"),
     ]);
     if v.len() > rows && rows > 0 {
         v.truncate(rows - 1);
@@ -3925,6 +3946,8 @@ mod tests {
             size: 1024,
             dir: project.into(),
             source: Source::Claude,
+            via_claude: false,
+            rollout: None,
             first: Some("first prompt".into()),
             first_ts: None,
             cwd: Some(format!("/Users/x/{project}")),
@@ -5357,9 +5380,12 @@ mod tests {
             assert!(claude.contains(k), "{k}: {claude}");
         }
         let i = app.selected().unwrap();
-        app.items[i].source = Source::Copilot;
-        let copilot = bar(&app);
-        assert!(!copilot.contains("^r reply") && copilot.contains("↵ resume"), "{copilot}");
+        for source in [Source::Copilot, Source::Codex] {
+            app.items[i].source = source;
+            let hints = bar(&app);
+            assert!(hints.contains("↵ resume"), "{hints}");
+            assert!(!hints.contains("^r reply") && !hints.contains("^t follow"), "{hints}");
+        }
 
         app.items.clear();
         let none = bar(&app);
@@ -6092,6 +6118,8 @@ pub mod demo {
             size: 8_000 + (n as u64) * 5_300,
             dir: f.project.into(),
             source: f.source,
+            via_claude: false,
+            rollout: None,
             first: Some(f.first.into()),
             first_ts: None,
             cwd: Some(format!("~/code/{}", f.project)),
@@ -6470,13 +6498,6 @@ pub mod demo {
         app.say(Tone::Warning, format!("browser demo: {what}"));
     }
 
-    fn agent(source: Source) -> &'static str {
-        match source {
-            Source::Claude => "claude",
-            Source::Copilot => "copilot",
-        }
-    }
-
     /// `↵` / `^o` / `^n`, which all start or switch to an agent process.
     fn launch_key(app: &mut App, key: &str) {
         let Some(i) = app.selected() else { return };
@@ -6490,8 +6511,12 @@ pub mod demo {
                 running_where(live)
             ),
             ("↵", None) => format!(
-                "nothing resumed · ↵ runs {} --resume for {who} in {cwd}",
-                agent(it.source)
+                "nothing resumed · ↵ runs {} for {who} in {cwd}",
+                if it.source == Source::Codex {
+                    "codex resume".into()
+                } else {
+                    format!("{} --resume", it.source.as_str())
+                }
             ),
             _ => format!("no window opened · under Ghostty ^o resumes {who} in a new window"),
         };

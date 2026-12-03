@@ -1,12 +1,13 @@
 ---
 name: sessio
-description: Find, inspect and resume past Claude Code and GitHub Copilot CLI sessions, and reply to Claude Code ones, with the `sessions` CLI. Use when the user asks what they were working on, wants an earlier session back ("the one where we fixed the login bug", "what did I do in this repo yesterday"), asks what is unfinished or which sessions are waiting on them, needs a session's id or resume command, or wants to send a message to another session without opening it.
+description: Find, inspect and resume past Claude Code, GitHub Copilot CLI and Codex CLI sessions, and reply to Claude Code ones, with the `sessions` CLI. Use when the user asks what they were working on, wants an earlier session back ("the one where we fixed the login bug", "what did I do in this repo yesterday"), asks what is unfinished or which sessions are waiting on them, needs a session's id or resume command, or wants to send a message to another session without opening it.
 ---
 
 # sessio
 
 `sessions` reads Claude Code's local transcripts (`~/.claude/projects`, or `$CLAUDE_CONFIG_DIR/projects`),
-and GitHub Copilot CLI's (`~/.copilot/session-state`) when that folder exists.
+GitHub Copilot CLI's (`~/.copilot/session-state`) and Codex CLI's dated rollouts
+(`$CODEX_HOME/sessions`, normally `~/.codex/sessions`) when those folders exist.
 A bare `sessions` opens an interactive dashboard: **never run it without a subcommand**, it needs a
 terminal and exits without one. Everything below is non-interactive.
 
@@ -56,9 +57,9 @@ Filters combine: `sessions ls --here --open --json`. `--archived` lists only arc
 }
 ```
 
-- `source`: `claude` or `copilot` (GitHub Copilot CLI). A Copilot session's `transcript` is its
-  `events.jsonl`, its `running` is always `null` (not detected), and it cannot be replied to or
-  killed. `resume` works for both.
+- `source`: `claude`, `copilot` or `codex`. A Copilot `transcript` is its `events.jsonl`; a Codex
+  `transcript` is its rollout. Codex companion rows also have `"via": "claude"`. For both
+  non-Claude sources `running: null` means *not detected*. Reply, follow and kill are Claude-only.
 - `title`: for Claude, `ls` and `find` prefer the last `/rename` in the final 64 KiB over an
   early title or the first prompt. `show` also sees renames between the two reads.
 - `open_reason`: `your prompt got no reply`, `recap says your move`, `Claude asked / proposed next`
@@ -71,7 +72,7 @@ Filters combine: `sessions ls --here --open --json`. `--archived` lists only arc
   is the best single answer to "where did I leave this".
 
 Use the full `ref` from a JSON row for the next command, not just its `id`. A ref is
-`claude:<id>` or `copilot:<id>`; a unique bare id or prefix also works. Ambiguity lists
+`claude:<id>`, `copilot:<id>` or `codex:<id>`; a unique bare id or prefix also works. Ambiguity lists
 qualified candidates, even when two agents used the same full id. If the row has `host`,
 pass `--host <host>` with its ref when reading it; do not drop the host to try a local action.
 
@@ -90,13 +91,13 @@ refuse it. `sessions pull --json` with no host lists the copies and when each wa
 ## Acting: ask the user first
 
 - **Resume:** `sessions resume <id> --print` prints `cd -- '<dir>' && claude --resume '<id>'`
-  (for a Copilot session, `copilot --resume='<id>'`).
+  (for Copilot, `copilot --resume='<id>'`; for Codex, `codex resume '<id>'`).
   Give that command to the user. Do not run `sessions resume <id>` yourself: it replaces the
   process with an interactive `claude` and fails without a terminal.
 - **Reply:** `sessions reply <id> "<message>"` sends one turn through `claude -p --resume` in the
   session's own folder, then prints Claude's answer. It spends tokens, writes into that session's
   transcript and may act in that folder, so send only what the user approved, word for word. It
-  refuses a session that is running (answer it in its own window instead), and a Copilot session
+  refuses a session that is running (answer it in its own window instead), and non-Claude sessions
   ("reply is Claude-only"). Put a message that
   starts with `-` after `--`, or pass `-` to read it from stdin.
 - **Archive:** `sessions archive <id>…` / `sessions unarchive <id>…` hide or restore sessions in
@@ -106,7 +107,7 @@ refuse it. `sessions pull --json` with no host lists the copies and when each wa
   running, its transcript is untouched for more than 48 hours, and it is neither `busy` nor
   `waiting`. Anything else exits `1` with the reason. It ends a process the user may still want,
   so run it only on a session the user named for ending; `ended: false` means the process was
-  signalled and was still there after 3s. A Copilot session is refused ("kill is Claude-only").
+  signalled and was still there after 3s. Non-Claude sessions are refused ("kill is Claude-only").
 - **Layout (macOS, Ghostty 1.3+):** `sessions layout save` records the user's Ghostty windows,
   tabs, splits and the Claude session in each pane; `sessions layout show` prints what is saved
   and marks sessions that are running now (`show --json` prints the file). `sessions layout

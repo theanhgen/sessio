@@ -1,0 +1,138 @@
+=== 60x18 ===
+ projects  │ ←→ session · ↵ resume · ? help · esc quit
+ ⌂ everyt… │ 🔍 ▏  type to filter
+ ╌╌╌╌╌╌╌╌  │ 1/2 ○codex · via claude Compare s…│ +1›
+ catalog   │ ───────────────────────────────────────────────
+           │ codex · via claude Compare sample indexes
+           │    ○ recently updated · 12m ago
+           │      live status unknown
+           │    catalog · main · 2 prompts
+           │    8K file · named
+           │ first: Check the sample catalog
+           │ last: Compare the two indexes
+           │ reply: Both indexes contain the same entries.
+           │
+           │
+           │
+           │
+           │
+
+=== 80x24 ===
+ projects  │ ←→ session · ↵ resume · ? help · esc quit
+ ⌂ everyt… │ 🔍 ▏  type to filter
+ ╌╌╌╌╌╌╌╌  │ 1/2 ○codex · via claude Compare sample indexes│ +1›
+ catalog   │ ───────────────────────────────────────────────────────────────────
+           │ codex · via claude Compare sample indexes
+           │    ○ recently updated · 12m ago · live status unknown
+           │    catalog · main · 2 prompts
+           │    8K file · named
+           │ first: Check the sample catalog
+           │ last: Compare the two indexes
+           │ reply: Both indexes contain the same entries.
+           │
+           │
+           │
+           │
+           │
+           │
+           │
+           │
+           │
+           │
+           │
+           │
+
+=== 104x26 ===
+ ↑↓ projects 24h all  │ ←→ session · type · ⇥ expand-reply · ↵ resume · ^g issues · ? help · esc quit
+ ⌂ everything  2   2  │ 🔍 ▏  type to filter
+ ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │ 1/2 ○codex · via claude Compare sample indexes│○codex Review samples│
+ catalog       2   2  │ ────────────────────────────────────────────────────────────────────────────────
+                      │ codex · via claude Compare sample indexes
+                      │    ○ recently updated · 12m ago · live status unknown
+                      │    catalog · main · 2 prompts
+                      │    8K file · named
+                      │      first  Check the sample catalog
+                      │       last  Compare the two indexes
+                      │      reply  Both indexes contain the same entries.
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+
+=== 160x40 ===
+ ↑↓ projects  24h all  │ ←→ session · type · ^f search-in-text · ^a archive · ⇥ expand-reply · ↵ resume · ^g issues · ? help · esc quit · live
+ ⌂ everything   2   2  │ 🔍 ▏  type to filter
+ ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │ 1/2 ○codex · via claude Compare sample indexes│○codex Review samples│
+ catalog        2   2  │ ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                       │ codex · via claude Compare sample indexes
+                       │    ○ recently updated · 12m ago · live status unknown   catalog · main · 2 prompts
+                       │    8K file · named
+                       │      first  Check the sample catalog
+                       │       last  Compare the two indexes
+                       │      reply  Both indexes contain the same entries.
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+                       │
+
+=== 50x12 ===
+ projects  │ ↵ resume · ? help · esc quit
+ ⌂ everyt… │ 🔍 ▏  type to filter
+ ╌╌╌╌╌╌╌╌  │ 1/2 ○codex · via claude …│ +1›
+ catalog   │ ─────────────────────────────────────
+           │ codex · via claude Compare sample in…
+           │    ○ recently updated · 12m ago
+           │      live status unknown
+           │    catalog · main · 2 prompts
+           │ last: Compare the two indexes
+           │ reply: Both indexes contain the same
+           │ entries.
+
+=== 49x12 ===
+window too small (need 50x12)
+⌂ everything · 1/2
+○codex · via claude Compare sample indexes
+○ recently updated · 12m ago
+  live status unknown
+↑↓ ←→ · ↵ resume · ? help · esc quit
+=== 80x11 ===
+window too small (need 50x12)
+⌂ everything · 1/2
+○codex · via claude Compare sample indexes
+○ recently updated · 12m ago · live status unknown
+↑↓ ←→ · ↵ resume · ? help · esc quit

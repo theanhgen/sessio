@@ -35,13 +35,16 @@ pub fn rg_path() -> Option<&'static str> {
     .as_deref()
 }
 
-/// Every folder `^f` and `find --text` search: Claude Code's projects and Copilot CLI's
-/// session-state.
+/// Search local transcript roots, or solely the selected host's pulled Claude projects.
 pub fn roots() -> Vec<PathBuf> {
     if crate::discover::host().is_some() {
         return vec![crate::discover::projects_root()];
     }
-    vec![crate::discover::projects_root(), crate::copilot::root()]
+    vec![
+        crate::discover::projects_root(),
+        crate::copilot::root(),
+        crate::codex::home().join("sessions"),
+    ]
 }
 
 /// What to install when `rg` is missing. The one place the hint is spelled, so the dashboard,
@@ -104,6 +107,11 @@ impl Needle {
 /// `skill.*`, hooks and the session's bookkeeping.
 fn in_conversation(path: &Path, needle: &Needle) -> bool {
     let copilot = path.file_name().is_some_and(|n| n == "events.jsonl");
+    let codex = path
+        .strip_prefix(crate::codex::home().join("sessions"))
+        .ok()
+        .and_then(crate::codex::key_for)
+        .is_some();
     use std::io::BufRead;
     let Ok(file) = std::fs::File::open(path) else { return false };
     let mut reader = std::io::BufReader::with_capacity(256 * 1024, file);
@@ -121,7 +129,9 @@ fn in_conversation(path: &Path, needle: &Needle) -> bool {
         }
         let Ok(o) = serde_json::from_slice::<serde_json::Value>(&buf) else { continue };
         let mut texts: Vec<&str> = Vec::new();
-        if copilot {
+        if codex {
+            crate::codex::conversation_text(&o, &mut texts);
+        } else if copilot {
             copilot_text(&o, &mut texts);
         } else {
             conversation_text(&o, &mut texts);
