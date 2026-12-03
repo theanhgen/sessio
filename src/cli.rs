@@ -83,6 +83,8 @@ USAGE:
            [--force]                  resume even though it is already running
   sessions resume --check <ref>     report where to resume without opening anything;
            [--host <name>]            for a pulled copy, print the command for that host
+           [--json]                   ref, verdict, command and cwd; a missing, invalid
+                                      or unreadable local folder exits 1 in either format
   sessions reply <ref> <message>    send one turn without opening it (spends tokens;
                                     `-` reads the message from stdin; Claude only)
            [--json]                   ref, outcome (answered or unknown), and answer;
@@ -152,6 +154,8 @@ enum Fail {
     Usage(String),
     /// The command was understood and could not be done. Exit 1.
     Error(String),
+    /// The verdict on stdout already explains the failure. Exit 1.
+    Reported,
 }
 
 fn usage_err(m: impl Into<String>) -> Fail {
@@ -189,6 +193,7 @@ pub fn run(cmd: &str, args: &[String]) -> i32 {
             eprintln!("sessions: {}", sanitize(&m));
             1
         }
+        Err(Fail::Reported) => 1,
     }
 }
 
@@ -283,7 +288,7 @@ fn flags_for(cmd: &str) -> Vec<&'static str> {
         "reply" | "kill" => vec!["--json"],
         "name" => vec!["--clear"],
         "layout" => vec!["--json", "--auto"],
-        "resume" => vec!["--force", "--print", "--check", "--host"],
+        "resume" => vec!["--force", "--print", "--check", "--host", "--json"],
         _ => vec![],
     }
 }
@@ -374,6 +379,9 @@ fn parse(cmd: &str, raw: &[String]) -> Result<Opts, Fail> {
         return Err(usage_err(
             "resume --host only reads a pulled copy with --check",
         ));
+    }
+    if cmd == "resume" && o.json && !o.check {
+        return Err(usage_err("resume --json requires --check"));
     }
     if o.check && (o.print || o.force) {
         return Err(usage_err("use --check without --print or --force"));
@@ -993,6 +1001,7 @@ pub fn dashboard_host(args: &[String]) -> Result<(), i32> {
             eprintln!("sessions: {m}");
             1
         }
+        Fail::Reported => 1,
     })
 }
 
@@ -1304,6 +1313,27 @@ fn local_time(ms: i64, now: i64) -> String {
 
 // ---------- resume / reply / archive ----------
 
+#[derive(serde::Serialize)]
+#[serde(tag = "verdict", rename_all = "snake_case")]
+enum ResumeVerdict<'a> {
+    Resume,
+    Running { pid: i32, tty: Option<&'a str> },
+    Background,
+    FolderGone,
+    NotAFolder,
+    Unreadable,
+    Pulled { host: &'a str },
+}
+
+#[derive(serde::Serialize)]
+struct ResumeCheck<'a> {
+    r#ref: String,
+    #[serde(flatten)]
+    verdict: ResumeVerdict<'a>,
+    command: &'a str,
+    cwd: Option<&'a str>,
+}
+
 fn resume_cmd(o: &Opts) -> Result<(), Fail> {
     let arg = one_ref(o, "resume")?;
     let catalog = Catalog::scan();
@@ -1323,6 +1353,33 @@ fn resume_cmd(o: &Opts) -> Result<(), Fail> {
     }
     let cwd = head.cwd.as_deref().map(Path::new);
     let manual = resume::manual_command(cwd, row.source, &row.id);
+    use ResumeVerdict::*;
+    let report = |verdict: ResumeVerdict, message: &str| {
+        let blocked = matches!(verdict, FolderGone | NotAFolder | Unreadable);
+        if o.json {
+            let check = ResumeCheck {
+                r#ref: row.source.qualified(&row.id),
+                command: if matches!(verdict, Background) {
+                    "claude agents"
+                } else {
+                    &manual
+                },
+                cwd: head.cwd.as_deref(),
+                verdict,
+            };
+            out(&format!(
+                "{}\n",
+                serde_json::to_string(&check).expect("plain data")
+            ));
+        } else {
+            out(&format!("{}\n", sanitize(message)));
+        }
+        if blocked {
+            Err(Fail::Reported)
+        } else {
+            Ok(())
+        }
+    };
     if o.check && row.id.chars().any(char::is_control) {
         return Err(err(
             "cannot print a resume command for an id containing control characters",
@@ -1330,15 +1387,19 @@ fn resume_cmd(o: &Opts) -> Result<(), Fail> {
     }
     if let Some(host) = &o.host {
         // Parsing admits --host only in check mode. Its cwd and processes belong to that host.
-        out(&format!("pulled copy — run on {host}:\n  {manual}\n"));
-        return Ok(());
+        return report(
+            Pulled { host },
+            &format!("pulled copy — run on {host}:\n  {manual}"),
+        );
     }
     if row.source == Source::Claude
         && sessio::jobs::snapshot(Some(&catalog.rows)).contains_key(&row.id)
     {
         if o.check {
-            out(&format!("background job — {}\n", sessio::jobs::OPEN));
-            return Ok(());
+            return report(
+                Background,
+                &format!("background job — {}", sessio::jobs::OPEN),
+            );
         }
         if o.print {
             out("claude agents\n");
@@ -1363,27 +1424,45 @@ fn resume_cmd(o: &Opts) -> Result<(), Fail> {
             ui::running_where(l)
         );
         if o.check {
-            out(&format!("{}\n", sanitize(&guard)));
-            return Ok(());
+            return report(
+                Running {
+                    pid: l.pid,
+                    tty: (!l.tty.is_empty()).then_some(&l.tty),
+                },
+                &guard,
+            );
         }
         return Err(err(guard));
     }
     if o.check {
-        let advice = match cwd {
+        let (verdict, advice) = match cwd {
             Some(dir) => match dir.metadata() {
-                Ok(m) if m.is_dir() => format!("would resume here:\n  {manual}"),
-                Ok(_) => format!("cannot resume: not a folder: {}", dir.display()),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                    format!("cannot resume: folder gone: {}", dir.display())
-                }
-                Err(e) => format!("cannot check folder {}: {e}", dir.display()),
+                Ok(m) if m.is_dir() => (Resume, format!("would resume here:\n  {manual}")),
+                Ok(_) => (
+                    NotAFolder,
+                    format!("cannot resume: not a folder: {}", dir.display()),
+                ),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => (
+                    FolderGone,
+                    format!("cannot resume: folder gone: {}", dir.display()),
+                ),
+                Err(e) if e.kind() == std::io::ErrorKind::NotADirectory => (
+                    NotAFolder,
+                    format!("cannot resume: not a folder: {}", dir.display()),
+                ),
+                Err(e) => (
+                    Unreadable,
+                    format!("cannot check folder {}: {e}", dir.display()),
+                ),
             },
-            None => {
-                format!("would resume here in the current folder (no folder recorded):\n  {manual}")
-            }
+            None => (
+                Resume,
+                format!(
+                    "would resume here in the current folder (no folder recorded):\n  {manual}"
+                ),
+            ),
         };
-        out(&format!("{advice}\n"));
-        return Ok(());
+        return report(verdict, &advice);
     }
     if !(std::io::stdin().is_terminal() && std::io::stdout().is_terminal()) {
         return Err(err(format!("resume needs an interactive terminal. Run it yourself:\n  {manual}")));

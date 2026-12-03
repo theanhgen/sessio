@@ -446,7 +446,7 @@ The demo needs JavaScript. Everything else on this page does not.</noscript></pr
 <span class="p">$ </span>sessions find --text ECONNRESET
 <span class="p">$ </span>sessions show copilot:dddd4444 --json
 <span class="p">$ </span>sessions tail codex:dddd4444 -n 5 --json
-<span class="p">$ </span>sessions resume --check 1b6324f5 <span class="c"># folder, command or existing terminal</span>
+<span class="p">$ </span>sessions resume --check 1b6324f5 --json <span class="c"># verdict and command; folder blockers exit 1</span>
 <span class="p">$ </span>sessions resume --check 1b6324f5 --host office <span class="c"># command for that Mac</span>
 <span class="p">$ </span>sessions reply claude:1b6324f5 "Which tests passed?" --json
 <span class="p">$ </span>sessions name claude:1b6324f5 "Login fix"

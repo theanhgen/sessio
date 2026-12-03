@@ -4,7 +4,8 @@
 
 - `sessions resume --check <ref>` reports where to resume without opening anything: here, in an
   existing terminal, or through `claude agents`. It flags a missing folder; with `--host` it
-  prints the command to run on the other Mac.
+  prints the command to run on the other Mac. Add `--json` for a machine-readable verdict.
+  Missing, non-directory or unreadable local folders exit `1` and still print the report.
 - `✦` marks a new assistant reply since you last previewed a local session, even across dashboard
   restarts. Session JSON rows add `new_reply`; CLI reads report it without marking anything seen.
 - `sessions pin <ref>` bookmarks a local session without starting it. `ls --pinned` and the

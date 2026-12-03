@@ -199,6 +199,10 @@ and its four reasons) and **agent** (`copilot`, `codex`). It fits 80x24; a short
 Ghostty (switch to its terminal by tty) and elsewhere (say its pid · tty); it must not promise to
 focus or raise a window.
 
+The CLI's `resume --check` describes the same target as `resume`, without acting. A local
+folder blocker is still a report on stdout, but exits `1`; returning a command, a running
+terminal, a managed job or a pulled host exits `0`. `--json` changes the format, not the verdict.
+
 ## Keybinding invariants
 
 Verified against `handle_key` and `compose_key` in `src/ui.rs`.

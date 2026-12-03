@@ -251,9 +251,12 @@ sessions digest --host lansium     # what happened over there; `sessions --host 
 - **Check before resuming.** `sessions resume --check <ref>` reports the command it would run
   here, a missing folder, the pid and tty of an attached Claude to return to, or `claude agents`
   for a background job. With `--host <name>` it prints the command **for that Mac** from the
-  pulled copy, without checking its folder here or contacting it. A completed check exits `0`
-  even when it reports a blocker. Nothing is focused or launched; use `--check` without
-  `--print` or `--force`.
+  pulled copy, without checking its folder here or contacting it. Add `--json` for one object
+  with the full `ref`, `verdict`, `command` and recorded `cwd` (or `null`). Only `running` adds
+  `pid` and `tty`; only `pulled` adds `host`. `resume`, `running`, `background` and `pulled`
+  exit `0`; `folder_gone`, `not_a_folder` and `unreadable` exit `1`, with the report still on
+  stdout in either format. Nothing is focused or launched; use `--check` without `--print`
+  or `--force`.
 - **The keys' guards carry over.** `resume` refuses a session that is already running unless you
   pass `--force`, and needs a terminal; `--print` prints the command instead. `reply` refuses a
   running session, spends tokens like `^r`, and strips control characters from Claude's answer

@@ -277,6 +277,10 @@ fn other_background_states_have_no_live_mark_and_cannot_be_resumed_or_signalled(
         );
     }
     assert!(f.ids(&["ls", "--running", "--json"]).is_empty());
+    assert_eq!(
+        f.json(&["resume", "--check", "--json", A]),
+        json!({"ref":format!("claude:{A}"), "verdict":"background", "command":"claude agents", "cwd":f.work("alpha")})
+    );
     for (args, reason) in [
         (vec!["resume", "--force", A], "open it with: claude agents"),
         (
@@ -1026,6 +1030,10 @@ fn codex_resume_uses_its_own_program_even_when_claude_has_the_same_id() {
         f.ok(&["resume", "--check", "codex:aaaa"]),
         format!("would resume here:\n  {command}")
     );
+    assert_eq!(
+        f.json(&["resume", "--check", "codex:aaaa", "--json"]),
+        json!({"ref":format!("codex:{A}"), "verdict":"resume", "command":command.trim_end(), "cwd":cwd})
+    );
     assert!(stderr(&f.run(&["resume", "--check", A])).contains("qualified"));
     let out = Command::new("/bin/sh")
         .args(["-c", &command])
@@ -1766,6 +1774,18 @@ fn a_pulled_ref_resolves_only_in_the_named_copy() {
         f.ok(&["resume", "--host", "sample-peer", "--check", &reference]),
         format!("pulled copy — run on sample-peer:\n  cd -- '/sample/project' && claude --resume '{A}'\n")
     );
+    assert_eq!(
+        f.json(&[
+            "resume",
+            "--host",
+            "sample-peer",
+            "--check",
+            "--json",
+            &reference
+        ]),
+        json!({"ref":reference, "verdict":"pulled", "host":"sample-peer", "cwd":"/sample/project",
+               "command":format!("cd -- '/sample/project' && claude --resume '{A}'")})
+    );
     let tail = f.json(&["tail", &reference, "--host", "sample-peer", "--json"]);
     assert_eq!(tail["ref"], reference);
     assert_eq!(tail["host"], "sample-peer");
@@ -2007,26 +2027,55 @@ fn resume_check_reports_the_folder_without_launching_or_maintaining_the_archive(
         .output()
         .unwrap();
     assert!(check.status.success() && check.stderr.is_empty());
+    let command = format!(
+        "cd -- '{}/notebook'\\''s folder' && claude --resume '{D}'",
+        cwd.parent().unwrap().display()
+    );
     assert_eq!(
         String::from_utf8(check.stdout).unwrap(),
-        format!(
-            "would resume here:\n  cd -- '{}/notebook'\\''s folder' && claude --resume '{D}'\n",
-            cwd.parent().unwrap().display()
-        )
+        format!("would resume here:\n  {command}\n")
     );
     assert!(!cwd.join("was-launched").exists());
     assert_eq!(fs::read_to_string(archive).unwrap(), legacy);
 
     fs::remove_dir(&cwd).unwrap();
-    assert_eq!(
-        f.ok(&["resume", "--check", D]),
-        format!("cannot resume: folder gone: {}\n", cwd.display())
-    );
     let mut decoy = Decoy::start(&f, D, "busy");
     let guard = f.ok(&["resume", D, "--check"]);
     assert!(guard.contains(&format!("already running (pid {}", decoy.child.id())));
     assert!(guard.contains("busy") && guard.contains("go to that window"));
+    let tty = f.json(&["show", D, "--json"])["running"]["tty"].clone();
+    assert_eq!(
+        f.json(&["resume", "--check", D, "--json"]),
+        json!({"ref":format!("claude:{D}"), "verdict":"running", "command":command, "cwd":cwd,
+               "pid":decoy.child.id(), "tty":tty})
+    );
     assert!(decoy.running());
+}
+
+#[test]
+fn resume_check_reports_folder_blockers_on_stdout_and_exits_one() {
+    let f = Fixture::new("resume-check-blocked");
+    let cwd = f.work("unavailable");
+    f.transcript(D, &cwd, 60, &[user("sample", &cwd, "2026-01-01T10:00:00Z")]);
+    let blocked = |verdict: &str, message: &str| {
+        let text = f.run(&["resume", "--check", D]);
+        assert_eq!(text.status.code(), Some(1));
+        assert!(String::from_utf8(text.stdout).unwrap().starts_with(message));
+        let report = f.run(&["resume", "--check", D, "--json"]);
+        assert_eq!(report.status.code(), Some(1));
+        assert_eq!(
+            serde_json::from_slice::<Value>(&report.stdout).unwrap(),
+            json!({"ref":format!("claude:{D}"), "verdict":verdict, "cwd":cwd,
+                   "command":format!("cd -- '{}' && claude --resume '{D}'", cwd.display())})
+        );
+    };
+    blocked("folder_gone", "cannot resume: folder gone");
+    fs::write(&cwd, "").unwrap();
+    blocked("not_a_folder", "cannot resume: not a folder");
+    fs::remove_file(&cwd).unwrap();
+    // ELOOP even when tests run as root: permission bits alone would not block stat.
+    std::os::unix::fs::symlink(&cwd, &cwd).unwrap();
+    blocked("unreadable", "cannot check folder");
 }
 
 #[test]
@@ -2046,6 +2095,10 @@ fn resume_check_distinguishes_an_unrecorded_cwd_from_a_missing_folder() {
         f.ok(&["resume", "copilot:dddd", "--check"]),
         format!("would resume here in the current folder (no folder recorded):\n  cd -- '.' && copilot --resume='{D}'\n")
     );
+    assert_eq!(
+        f.json(&["resume", "copilot:dddd", "--check", "--json"]),
+        json!({"ref":format!("copilot:{D}"), "verdict":"resume", "command":format!("cd -- '.' && copilot --resume='{D}'"), "cwd":null})
+    );
 }
 
 #[test]
@@ -2061,6 +2114,8 @@ fn a_wrong_command_line_exits_2() {
         &["reply", "aaaa1"],
         &["resume", "--check", "--force", A],
         &["resume", "--check", "--print", A],
+        &["resume", "--json", A],
+        &["resume", "--print", "--json", A],
         &["archive"],
         &["ls", "--here", "-p", "alpha"],
         &["kill"],

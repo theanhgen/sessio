@@ -132,10 +132,13 @@ the command for the user to run **on that host**. Actual resume, `reply`, `name`
 
 ## Acting: ask the user first
 
-- **Resume:** Use `sessions resume --check <ref>` first. Report the existing terminal (pid and
-  tty), a missing folder, the managed job's `claude agents` instruction, or the command it would
-  run in this terminal. Exit `0` means the check completed, not that a session opened or could
-  be opened. No focus, launch or interactive terminal is needed.
+- **Resume:** Use `sessions resume --check <ref> --json` first. The object has the full `ref`,
+  `verdict`, `command` and recorded `cwd` (or `null`). On exit `0`, use `verdict` to decide what
+  to hand back: `resume` (the manual command), `running` (its `pid` and `tty`, `null` if unknown),
+  `background` (`claude agents`) or `pulled` (the command **on `host`**). On exit `1`, still
+  read stdout: `folder_gone`, `not_a_folder` and `unreadable` explain why the command cannot
+  run in that folder. If no object was printed, read stderr for the lookup error.
+  No focus, launch or interactive terminal is needed.
   `sessions resume <id> --print` prints `cd -- '<dir>' && claude --resume '<id>'`
   (for Copilot, `copilot --resume='<id>'`; for Codex, `codex resume '<id>'`).
   For a matched background job it prints `claude agents` instead; neither `--force`, `reply`
