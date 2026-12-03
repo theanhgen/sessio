@@ -77,10 +77,17 @@ enum Msg {
     Items(Vec<Item>, crate::live::LiveMap),
     Detail { key: String, mtime: i64, detail: Box<Detail> },
     Search { gen: u64, query: String, files: Result<HashSet<PathBuf>, String> },
-    /// A headless reply came back (or failed). `key` and `id` identify the session it belongs to,
+    /// A headless reply came back (or failed). `key` identifies the file and `reference` the session,
     /// `title` is how it was named when it was sent (the feedback names it even if you have moved
     /// on, or the list has refreshed), `body` is what was sent, kept if it failed.
-    Replied { key: String, id: String, title: String, body: String, ok: bool, text: String },
+    Replied {
+        key: String,
+        reference: String,
+        title: String,
+        body: String,
+        ok: bool,
+        text: String,
+    },
     /// A `^k` finished: what happened to the process, ready to flash.
     Ended(Tone, String),
     /// A fresh read of the followed session's tail.
@@ -170,10 +177,10 @@ struct App {
     /// ends it only while both still match.
     kill_confirm: Option<(String, i32)>,
     /// The reply being typed, and the session it is addressed to. `None` when not replying.
-    draft: Option<(String, String)>, // (session id, text)
-    /// Sessions with a headless reply in flight, by id, and the text on its way.
+    draft: Option<(String, String)>, // (qualified ref, text)
+    /// Sessions with a headless reply in flight, by qualified ref, and the text on its way.
     sending: HashMap<String, String>,
-    /// Replies that failed, by session id: the text you wrote and why it failed. Kept until you
+    /// Replies that failed, by qualified ref: the text you wrote and why it failed. Kept until you
     /// reopen `^r` on that session (which restores it) and send or discard it — never resent on
     /// its own.
     failed: HashMap<String, (String, String)>,
@@ -234,11 +241,17 @@ impl App {
         }
     }
 
-    /// How feedback names the session with this id (see `target`), even once it is off screen.
-    fn target_of(&self, id: &str) -> String {
-        match self.items.iter().find(|it| it.id == id) {
+    fn item_for_ref(&self, reference: &str) -> Option<&Item> {
+        let (source, id) = reference.split_once(':')?;
+        self.items
+            .iter()
+            .find(|it| it.source.as_str() == source && it.id == id)
+    }
+
+    fn target_of(&self, reference: &str) -> String {
+        match self.item_for_ref(reference) {
             Some(it) => target(it.display_name()),
-            None => format!("\"{}\"", id.chars().take(8).collect::<String>()),
+            None => target(reference),
         }
     }
 
@@ -246,11 +259,11 @@ impl App {
     /// the selection moves off it — and how to undo it from where it went.
     fn toggle_archive(&mut self) {
         let Some(i) = self.selected() else { return };
-        let (key, id) = (self.items[i].key.clone(), self.items[i].id.clone());
-        let who = target(self.items[i].display_name());
+        let it = &self.items[i];
+        let who = target(it.display_name());
         self.follow = None; // the selection is about to move out from under the pin
-        self.archive.toggle(&key, &id);
-        let archived = self.archive.contains(&key, &id);
+        self.archive.toggle(&it.key, it.legacy_archive_id());
+        let archived = self.archived(it);
         self.rebuild_tabs();
         let len = self.view().len();
         self.cur = self.cur.min(len.saturating_sub(1));
@@ -266,7 +279,7 @@ impl App {
     }
 
     fn archived(&self, it: &Item) -> bool {
-        self.archive.contains(&it.key, &it.id)
+        self.archive.contains(&it.key, it.legacy_archive_id())
     }
 
     /// Whether `it` belongs under `tab`, before any query. The one definition the list and the
@@ -515,73 +528,107 @@ impl App {
     /// Open the reply composer on the highlighted session, or say why it cannot be opened.
     fn begin_reply(&mut self) {
         let Some(i) = self.selected() else { return };
-        let id = self.items[i].id.clone();
+        let reference = self.items[i].reference();
         let who = target(self.items[i].display_name());
         if self.items[i].source != Source::Claude {
             // `claude -p --resume` is the only headless turn there is; Copilot has no equivalent
             // sessio drives.
             self.say(Tone::Warning, format!("{who} is a Copilot session: ^r is Claude-only · ↵ resumes"));
-        } else if let Some(live) = self.live.get(&id) {
+        } else if let Some(live) = self.items[i].live(&self.live) {
             // The guard ↵ already uses: there is no safe way to put text into the stdin of a
             // `claude` someone is sitting in front of.
             let where_ = running_where(live);
             self.say(Tone::Warning, format!("{who} is running ({where_}) — answer it in that terminal"));
-        } else if self.sending.contains_key(&id) {
+        } else if self.sending.contains_key(&reference) {
             self.say(Tone::Warning, format!("still sending to {who} — one reply at a time"));
         } else if !self.reply_ok {
             // Once per run: this spends tokens from a list, with no turn-by-turn to watch.
             self.reply_ok = true;
             self.say(Tone::Warning, format!("^r sends a turn to {who} and spends tokens — ^r again to write it"));
-        } else if let Some((body, _)) = self.failed.get(&id).cloned() {
+        } else if let Some((body, _)) = self.failed.get(&reference).cloned() {
             // A failed reply comes back only when asked for, here, and goes only on ↵.
-            self.draft = Some((id, body));
+            self.draft = Some((reference, body));
             self.say(Tone::Info, format!("your failed reply to {who} is back — ↵ sends it again · esc discards it"));
         } else {
-            self.draft = Some((id, String::new()));
+            self.draft = Some((reference, String::new()));
         }
     }
 
-    /// Mark a reply to `id` as on its way and hand back what the worker needs to send it. `None`
+    /// Mark a reply to `reference` as on its way and hand back what the worker needs to send it. `None`
     /// (and nothing marked) when one is already in flight: one reply at a time per session, so a
     /// second ↵ can never send the same turn twice.
     #[cfg(not(target_arch = "wasm32"))]
-    fn start_sending(&mut self, id: &str, body: &str) -> Option<SendJob> {
-        let i = self.items.iter().position(|it| it.id == id)?;
-        let title = target(self.items[i].display_name());
-        if self.sending.contains_key(id) {
+    fn start_sending(&mut self, reference: &str, body: &str) -> Option<SendJob> {
+        let Some(it) = self.item_for_ref(reference) else {
+            self.say(
+                Tone::Warning,
+                format!("{} is no longer listed — reply not sent", target(reference)),
+            );
+            self.draft = Some((reference.to_string(), body.to_string()));
+            return None;
+        };
+        let title = target(it.display_name());
+        if it.source != Source::Claude {
+            return None;
+        }
+        if let Some(live) = it.live(&self.live) {
+            self.say(
+                Tone::Warning,
+                format!(
+                    "{title} is running ({}) — answer it in that terminal",
+                    running_where(live)
+                ),
+            );
+            self.draft = Some((reference.to_string(), body.to_string()));
+            return None;
+        }
+        if self.sending.contains_key(reference) {
             self.say(Tone::Warning, format!("still sending to {title} — one reply at a time"));
             return None;
         }
-        self.failed.remove(id);
-        self.sending.insert(id.to_string(), body.to_string());
-        self.say(Tone::Pending, format!("sending to {title}… · the answer lands in its preview"));
-        Some(SendJob {
-            key: self.items[i].key.clone(),
-            id: id.to_string(),
-            title,
-            cwd: self.items[i].cwd.clone(),
+        let job = SendJob {
+            key: it.key.clone(),
+            id: it.id.clone(),
+            title: title.clone(),
+            cwd: it.cwd.clone(),
             body: body.to_string(),
-        })
+        };
+        self.failed.remove(reference);
+        self.sending.insert(reference.to_string(), body.to_string());
+        self.say(
+            Tone::Pending,
+            format!("sending to {title}… · the answer lands in its preview"),
+        );
+        Some(job)
     }
 
     /// A reply came back. The feedback names the session it was for — you may be looking at
     /// another one by now — and a failure keeps the text for `^r` to bring back. Never resent.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // nothing is sent from the browser
-    fn on_replied(&mut self, key: &str, id: &str, title: &str, body: String, ok: bool, text: &str) {
-        self.sending.remove(id);
+    fn on_replied(
+        &mut self,
+        key: &str,
+        reference: &str,
+        title: &str,
+        body: String,
+        ok: bool,
+        text: &str,
+    ) {
+        self.sending.remove(reference);
         // Force the next draw to re-read the transcript: the reply is in the file now, and the
         // cached detail is one turn out of date.
         self.details.remove(key);
         self.ensure_detail();
         if ok {
-            self.failed.remove(id);
+            self.failed.remove(reference);
             self.report(Tone::Success, format!("↩ {title} replied · {}", first_words(text, 8)));
         } else {
             let mut why = first_words(text, 10);
             if why.is_empty() {
                 why = "claude exited with an error".into();
             }
-            self.failed.insert(id.to_string(), (body, why.clone()));
+            self.failed
+                .insert(reference.to_string(), (body, why.clone()));
             self.report(
                 Tone::Error,
                 format!("reply to {title} failed · {why} · your text is kept: ^r on it to retry"),
@@ -591,7 +638,7 @@ impl App {
 
     /// Whether a `claude` on this session has stopped and wants something from you.
     fn is_waiting(&self, it: &Item) -> bool {
-        self.live.get(&it.id).is_some_and(|l| l.needs_you())
+        it.live(&self.live).is_some_and(|l| l.needs_you())
     }
 
     /// How many sessions are waiting on you: exactly what the `◆ waiting` tab holds, so the key
@@ -627,7 +674,7 @@ impl App {
             self.say(Tone::Warning, format!("{short}: follow is Claude-only"));
             return;
         }
-        if !self.live.contains_key(&it.id) {
+        if it.live(&self.live).is_none() {
             self.say(Tone::Warning, format!("{short} is not running — nothing to follow"));
             return;
         }
@@ -721,7 +768,7 @@ impl App {
             return;
         }
         let (id, title) = (it.id.clone(), target(it.display_name()));
-        let live = self.live.get(&id).cloned();
+        let live = it.live(&self.live).cloned();
         let v = crate::kill::verdict(live.as_ref(), it.mtime, model::now_ms());
         if let Some(why) = v.refusal() {
             self.kill_confirm = None;
@@ -734,8 +781,8 @@ impl App {
             self.say(Tone::Warning, format!("can't end {title}: sessio is running inside it"));
             return;
         }
-        if self.kill_confirm.as_ref() != Some(&(id.clone(), live.pid)) {
-            self.kill_confirm = Some((id, live.pid));
+        if self.kill_confirm.as_ref() != Some(&(it.reference(), live.pid)) {
+            self.kill_confirm = Some((it.reference(), live.pid));
             let mut at = format!("pid {}", live.pid);
             if !live.tty.is_empty() {
                 at.push_str(&format!(" · {}", live.tty));
@@ -788,7 +835,11 @@ fn apply_detail(it: &mut Item, d: Detail) {
 pub fn run() -> io::Result<()> {
     let mut archive = Archive::load();
     let items = model::load(&[]);
-    archive.release_reactivated(items.iter().map(|i| (i.key.as_str(), i.id.as_str(), i.mtime)));
+    archive.release_reactivated(
+        items
+            .iter()
+            .map(|i| (i.key.as_str(), i.legacy_archive_id(), i.mtime)),
+    );
     if items.is_empty() {
         println!("No sessions found.");
         return Ok(());
@@ -947,8 +998,15 @@ fn event_loop(
                     // A newer query or `^f` supersedes this one: it is dropped, not shown.
                     app.finish_text_search(gen, query, files, model::load);
                 }
-                Msg::Replied { key, id, title, body, ok, text } => {
-                    app.on_replied(&key, &id, &title, body, ok, &text);
+                Msg::Replied {
+                    key,
+                    reference,
+                    title,
+                    body,
+                    ok,
+                    text,
+                } => {
+                    app.on_replied(&key, &reference, &title, body, ok, &text);
                 }
                 Msg::Ended(tone, text) => app.report(tone, text),
             }
@@ -972,7 +1030,7 @@ fn announce_waiting(app: &mut App, live: &crate::live::LiveMap) {
             let title = app
                 .items
                 .iter()
-                .find(|it| &it.id == id)
+                .find(|it| it.source == Source::Claude && &it.id == id)
                 .map(|it| sanitize(it.display_name()))
                 .unwrap_or_else(|| id.chars().take(8).collect());
             let why = live.get(id).map(|l| sanitize(&l.waiting_for)).unwrap_or_default();
@@ -1015,7 +1073,9 @@ fn absorb_items(app: &mut App, new_items: Vec<Item>) {
     let freed = {
         let (archive, items) = (&mut app.archive, &app.items);
         archive.release_reactivated(
-            items.iter().map(|i| (i.key.as_str(), i.id.as_str(), i.mtime)),
+            items
+                .iter()
+                .map(|i| (i.key.as_str(), i.legacy_archive_id(), i.mtime)),
         )
     };
     if freed > 0 {
@@ -1060,7 +1120,10 @@ enum Step {
     /// `^f` was accepted: run ripgrep for `query` under generation `gen`.
     TextSearch { gen: u64, query: String },
     /// `↵` in the composer, with something to send.
-    Send { id: String, body: String },
+    Send {
+        reference: String,
+        body: String,
+    },
     /// `↵` in the issues list.
     OpenIssue,
 }
@@ -1083,7 +1146,7 @@ fn handle_key(
                 let _ = tx.send(Msg::Search { gen, query, files });
             });
         }
-        Step::Send { id, body } => send_reply(app, &id, &body),
+        Step::Send { reference, body } => send_reply(app, &reference, &body),
         Step::OpenIssue => open_issue(app),
     }
     Ok(Flow::Continue)
@@ -1279,7 +1342,10 @@ fn compose_key(app: &mut App, k: KeyEvent, ctrl: bool) -> Step {
             if body.is_empty() {
                 app.say(Tone::Warning, format!("nothing to send to {} — composer closed", app.target_of(&id)));
             } else {
-                return Step::Send { id, body };
+                return Step::Send {
+                    reference: id,
+                    body,
+                };
             }
         }
         KeyCode::Backspace if k.modifiers.contains(KeyModifiers::ALT) => {
@@ -1312,8 +1378,18 @@ fn compose_key(app: &mut App, k: KeyEvent, ctrl: bool) -> Step {
 /// On a worker, always. It takes as long as Claude takes to think, and the TUI still has to
 /// redraw, refresh and respond to keys while it does.
 #[cfg(not(target_arch = "wasm32"))]
-fn send_reply(app: &mut App, id: &str, body: &str) {
-    let Some(SendJob { key, id, title, cwd, body }) = app.start_sending(id, body) else { return };
+fn send_reply(app: &mut App, reference: &str, body: &str) {
+    let Some(SendJob {
+        key,
+        id,
+        title,
+        cwd,
+        body,
+    }) = app.start_sending(reference, body)
+    else {
+        return;
+    };
+    let reference = reference.to_owned();
     let tx = app.tx.clone();
     std::thread::spawn(move || {
         let mut cmd = std::process::Command::new("claude");
@@ -1325,7 +1401,7 @@ fn send_reply(app: &mut App, id: &str, body: &str) {
         let msg = match out {
             Ok(o) if o.status.success() => Msg::Replied {
                 key,
-                id,
+                reference,
                 title,
                 body,
                 ok: true,
@@ -1333,13 +1409,20 @@ fn send_reply(app: &mut App, id: &str, body: &str) {
             },
             Ok(o) => Msg::Replied {
                 key,
-                id,
+                reference,
                 title,
                 body,
                 ok: false,
                 text: crate::safety::sanitize(&String::from_utf8_lossy(&o.stderr)),
             },
-            Err(e) => Msg::Replied { key, id, title, body, ok: false, text: e.to_string() },
+            Err(e) => Msg::Replied {
+                key,
+                reference,
+                title,
+                body,
+                ok: false,
+                text: e.to_string(),
+            },
         };
         let _ = tx.send(msg);
     });
@@ -1550,8 +1633,9 @@ fn resume_selected(
     // Already running? Resuming would point a second `claude` at the same transcript and both
     // would append to it. Go to the session instead — and if we can't find its window, say where
     // it is and make the duplicate an explicit second press of the same key.
-    let running = app.live.get(&id).cloned();
-    let confirmed = app.confirm.as_ref() == Some(&(id.clone(), new_window));
+    let running = app.items[i].live(&app.live).cloned();
+    let reference = app.items[i].reference();
+    let confirmed = app.confirm.as_ref() == Some(&(reference.clone(), new_window));
     if let EnterAction::GoToRunning = enter_action(running.is_some(), confirmed) {
         let live = running.expect("GoToRunning implies a live process");
         let at = running_where(&live);
@@ -1564,7 +1648,7 @@ fn resume_selected(
             // the one in front (README): say what was done, not that you are there.
             app.say(Tone::Success, format!("↗ raised a Ghostty window titled {who} — already running ({at})"));
         } else {
-            app.confirm = Some((id, new_window));
+            app.confirm = Some((reference, new_window));
             app.say(Tone::Warning, running_warning(&who, &at, key));
         }
         return Ok(Flow::Continue);
@@ -1897,7 +1981,7 @@ fn header(app: &App, cols: usize) -> Line<'static> {
     // that are, few have sat for two days.
     let stale = remote.is_none() && app.selected().is_some_and(|i| {
         let it = &app.items[i];
-        crate::kill::verdict(app.live.get(&it.id), it.mtime, model::now_ms()).is_stale()
+        crate::kill::verdict(it.live(&app.live), it.mtime, model::now_ms()).is_stale()
     });
     if stale {
         segs.push(Seg { p: 3, t: Cow::Borrowed("^k end-stale"), accent: false });
@@ -2229,9 +2313,9 @@ fn dot_for(app: &App, it: &Item) -> (&'static str, Style) {
     let age = model::now_ms() - it.mtime;
     // A session waiting on you outranks every other thing a dot can say. It is the only state
     // that is *your* move, and the only one that gets worse the longer it goes unseen.
-    if app.live.get(&it.id).is_some_and(crate::live::Live::needs_you) {
+    if it.live(&app.live).is_some_and(crate::live::Live::needs_you) {
         ("◆", theme::attention().add_modifier(Modifier::BOLD))
-    } else if app.live.contains_key(&it.id) {
+    } else if it.live(&app.live).is_some() {
         ("◉", theme::running())
     } else if age < ACTIVE_MS {
         ("●", theme::running())
@@ -2323,7 +2407,7 @@ fn tab_marks(app: &App, it: &Item, sel: Option<Style>) -> Vec<Span<'static>> {
         spans.push(Span::styled("▶", on(theme::attention())));
     }
     // A reply on its way stays marked on its tab until it lands, wherever you are looking.
-    if app.sending.contains_key(&it.id) {
+    if app.sending.contains_key(&it.reference()) {
         spans.push(Span::styled(SENDING_MARK, on(Tone::Pending.style())));
     }
     if let Some(tag) = source_tag(it) {
@@ -2517,10 +2601,11 @@ fn preview(
     // the state, and never shed, so it is there whenever you come back to this session.
     // Short states: the feedback row says the rest while it lasts. A failure keeps its reason here,
     // the one place it outlives the flash.
-    if let Some(body) = app.sending.get(&it.id) {
+    let reference = it.reference();
+    if let Some(body) = app.sending.get(&reference) {
         let note = format!("{SENDING_MARK} sending \"{}\"", first_words(&sanitize(body), 6));
         parts.push(Part { id: "reply sending", shed: None, lines: vec![fact(Span::styled(note, Tone::Pending.style()))] });
-    } else if let Some((_, why)) = app.failed.get(&it.id) {
+    } else if let Some((_, why)) = app.failed.get(&reference) {
         let note = format!("{}reply failed · {} · ^r retries", Tone::Error.mark(), sanitize(why));
         parts.push(Part { id: "reply failed", shed: None, lines: vec![fact(Span::styled(note, Tone::Error.style()))] });
     }
@@ -2913,7 +2998,7 @@ const STATE_INDENT: usize = 3;
 /// the tabs and `sessions --json` classify sessions on their own.
 fn state_segments(app: &App, it: &Item, now: i64) -> Vec<StateSeg> {
     let mut v: Vec<StateSeg> = Vec::new();
-    let Some(live) = app.live.get(&it.id) else {
+    let Some(live) = it.live(&app.live) else {
         let age = now - it.mtime;
         let ago = format!("{} ago", ago(it.mtime));
         if age < ACTIVE_MS {
@@ -3278,7 +3363,7 @@ fn help_lines(cols: usize, rows: usize) -> Vec<Line<'static>> {
         group("unfinished", Span::styled("▶", theme::attention()), "your prompt got no reply · its recap says your move ·"),
         group("", Span::raw(""), "Claude asked or proposed next (for 3 days) · uncommitted"),
         group("", Span::raw(""), "changes in its folder (git WIP, newest session there)"),
-        group("agent", Span::styled("copilot", theme::agent_tag()), "a GitHub Copilot CLI session: no ^r, no ^k"),
+        group("agent", Span::styled("copilot", theme::agent_tag()), "GitHub Copilot CLI: no ^r, no ^k; CLI ref copilot:<id>"),
     ]);
     if v.len() > rows && rows > 0 {
         v.truncate(rows - 1);
@@ -4411,7 +4496,7 @@ mod tests {
     #[test]
     fn an_empty_reply_is_not_sent() {
         let mut app = fixture(&real_tabs());
-        app.draft = Some((app.items[0].id.clone(), "   ".into()));
+        app.draft = Some((app.items[0].reference(), "   ".into()));
         let _ = compose_key(&mut app, KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE), false);
         assert!(app.sending.is_empty(), "whitespace is not a turn");
         assert!(app.draft.is_none(), "but the composer still closes");
@@ -4896,7 +4981,10 @@ mod tests {
             app.rebuild_tabs();
         }
         if std::env::var("SESSIO_DUMP_REPLY").is_ok() {
-            app.draft = Some((app.items[0].id.clone(), "yes, start with the mock generator".into()));
+            app.draft = Some((
+                app.items[0].reference(),
+                "yes, start with the mock generator".into(),
+            ));
         }
         for (cols, rows) in sizes {
             println!("\n-- {cols}x{rows} --");
@@ -5107,7 +5195,7 @@ mod tests {
         let mut app = fixture(&real_tabs());
         let id = running_for(&mut app, "idle", 72);
         app.kill_key();
-        assert_eq!(app.kill_confirm, Some((id, 4242)));
+        assert_eq!(app.kill_confirm, Some((Source::Claude.qualified(&id), 4242)));
         assert!(app.flash.contains("pid 4242 · ttys009, idle 3d)? ^k again"), "{:?}", app.flash);
     }
 
@@ -5602,10 +5690,10 @@ mod tests {
         l.spans.iter().map(|s| s.content.to_string()).collect()
     }
 
-    /// The highlighted session's id, key and how feedback names it.
+    /// The highlighted session's ref, file key and how feedback names it.
     fn highlighted(app: &App) -> (String, String, String) {
         let it = &app.items[app.selected().unwrap()];
-        (it.id.clone(), it.key.clone(), target(it.display_name()))
+        (it.reference(), it.key.clone(), target(it.display_name()))
     }
 
     #[test]
@@ -5655,8 +5743,54 @@ mod tests {
             let f = frame(&mut app, cols, rows).join("\n");
             assert!(f.contains(&format!("reply to {}", &who[..12])), "{cols}x{rows}:\n{f}");
         }
+
         let _ = compose_key(&mut app, kev(KeyCode::Esc, KeyModifiers::NONE), false);
         assert!(app.flash.contains(&who) && app.flash.contains("discarded"), "{:?}", app.flash);
+    }
+
+    #[test]
+    fn a_refresh_cannot_redirect_a_draft_to_another_source_with_the_same_id() {
+        let mut app = fixture(&[ALL_TAB, "sample"]);
+        app.reply_ok = true;
+        app.begin_reply();
+        let reference = app.draft.as_ref().unwrap().0.clone();
+        let original = app.items[0].clone();
+        let mut other = original.clone();
+        other.source = Source::Copilot;
+        other.key = format!("copilot/{}", other.id);
+        other.name = "different conversation".into();
+        other.cwd = Some("/sample/other".into());
+        absorb_items(&mut app, vec![other.clone(), original.clone()]);
+        assert_eq!(app.selected(), Some(1));
+        assert_eq!(app.target_of(&reference), target(original.display_name()));
+        let job = app.start_sending(&reference, "compare samples").unwrap();
+        assert_eq!(job.id, original.id);
+        assert_eq!(job.cwd, original.cwd);
+        assert!(!tab_marks(&app, &other, None)
+            .iter()
+            .any(|s| s.content.contains(SENDING_MARK)));
+        app.on_replied(
+            &job.key,
+            &reference,
+            &job.title,
+            job.body,
+            false,
+            "sample failure",
+        );
+        app.live.insert(
+            original.id.clone(),
+            crate::live::Live {
+                pid: 1234,
+                tty: String::new(),
+                status: "waiting".into(),
+                waiting_for: String::new(),
+            },
+        );
+        assert_eq!(app.waiting_count(), 1);
+        assert!(!app.is_waiting(&other));
+        absorb_items(&mut app, vec![other]);
+        assert!(app.start_sending(&reference, "compare samples").is_none());
+        assert!(app.sending.is_empty());
     }
 
     /// A reply in flight is marked on its tab and in its preview until it lands, wherever you
@@ -5759,7 +5893,7 @@ mod tests {
         let mut app = fixture(&real_tabs());
         let (id, key, who) = highlighted(&app);
         app.toggle_archive();
-        assert!(app.archive.contains(&key, &id));
+        assert!(app.archive.contains(&key, None));
         assert_ne!(highlighted(&app).0, id, "the selection moved off it");
         assert!(app.flash.starts_with(ARCHIVED_TAB), "{:?}", app.flash);
         for part in [who.as_str(), "↑↓ to", "then ^a"] {
@@ -5773,7 +5907,7 @@ mod tests {
         let f = frame(&mut app, 140, 30).join("\n");
         assert!(f.contains("^a restores it"), "{f}");
         app.toggle_archive();
-        assert!(!app.archive.contains(&key, &id));
+        assert!(!app.archive.contains(&key, None));
         assert!(app.flash.contains("unarchived") && app.flash.contains(&who), "{:?}", app.flash);
     }
 
@@ -6148,7 +6282,7 @@ pub mod demo {
         // else.
         let mut archive = Archive::default();
         let old = &items[items.len() - 1];
-        archive.toggle(&old.key, &old.id);
+        archive.toggle(&old.key, old.legacy_archive_id());
 
         let (tx, _rx) = mpsc::channel();
         // The receiver is dropped on purpose: nothing in the browser sends on this channel.
@@ -6314,7 +6448,7 @@ pub mod demo {
         let it = &app.items[i];
         let who = target(it.display_name());
         let cwd = it.cwd.clone().unwrap_or_default();
-        let what = match (key, app.live.get(&it.id)) {
+        let what = match (key, it.live(&app.live)) {
             ("^n", _) => format!("nothing started · ^n starts a new claude in {cwd}"),
             ("↵", Some(live)) => format!(
                 "{who} is running ({}) · in Ghostty ↵ switches to its terminal",
@@ -6456,7 +6590,7 @@ pub mod demo {
             // follow itself needs a transcript the browser does not have.
             "^t" => {
                 let running = app.selected().is_some_and(|i| {
-                    app.items[i].source == Source::Claude && app.live.contains_key(&app.items[i].id)
+                    app.items[i].live(&app.live).is_some()
                 });
                 if running {
                     browser_cannot(app, "no live transcript to follow · ^t tails this ◉ session, read-only".into());

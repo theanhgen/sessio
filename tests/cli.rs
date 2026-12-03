@@ -265,6 +265,130 @@ fn show_takes_a_prefix_only_one_session_has() {
 }
 
 #[test]
+fn shared_ids_need_a_source_and_never_share_a_process_or_archive_entry() {
+    let f = Fixture::new("shared-id");
+    with_copilot(&f);
+    let beta = f.work("beta");
+    f.transcript(
+        D,
+        &beta,
+        30,
+        &[user("compare the samples", &beta, "2026-01-01T10:00:00Z")],
+    );
+    let mut decoy = Decoy::start(&f, D, "waiting");
+    let claude = format!("claude:{D}");
+    let copilot = format!("copilot:{D}");
+
+    for arg in [D, "dddd"] {
+        let out = f.run(&["archive", arg]);
+        assert_eq!(out.status.code(), Some(1));
+        assert!(stderr(&out).contains(&claude) && stderr(&out).contains(&copilot));
+    }
+    let listed = f.ok(&["ls"]);
+    for (short, full) in [("claude:dddd4444", &claude), ("copilot:dddd4444", &copilot)] {
+        assert!(listed.split_whitespace().any(|w| w == short), "{listed}");
+        let shown = f.json(&["show", short, "--json"]);
+        assert_eq!(shown["id"], D);
+        assert_eq!(shown["ref"], full.as_str());
+    }
+    let waiting = f.json(&["ls", "--waiting", "--json"]);
+    assert_eq!(waiting.as_array().unwrap().len(), 1);
+    assert_eq!(waiting[0]["ref"], claude);
+    assert_eq!(waiting[0]["running"]["pid"], decoy.child.id());
+    let found = f.json(&["find", "lexer", "--json"]);
+    assert_eq!(found[0]["ref"], copilot);
+    assert!(found[0]["running"].is_null());
+    let printed = f.run(&["resume", "--print", &copilot]);
+    assert!(printed.status.success() && printed.stderr.is_empty());
+    assert!(String::from_utf8_lossy(&printed.stdout).contains(&format!("copilot --resume='{D}'")));
+    assert!(stderr(&f.run(&["kill", &copilot])).contains("Claude-only"));
+    assert!(decoy.running());
+
+    // A pre-Copilot archive entry belongs only to Claude. Toggling the other row must leave it.
+    let state = f.root.join("claude/.sessio");
+    fs::create_dir_all(&state).unwrap();
+    fs::write(state.join("archived.json"), json!([D]).to_string()).unwrap();
+    f.ok(&["archive", &copilot]);
+    f.ok(&["unarchive", &copilot]);
+    let archived = f.json(&["ls", "--archived", "--json"]);
+    assert_eq!(archived.as_array().unwrap().len(), 1);
+    assert_eq!(archived[0]["ref"], claude);
+}
+
+#[test]
+fn printed_prefixes_account_for_older_files_and_duplicates_resolve_to_the_newest() {
+    let f = Fixture::new("short-ref");
+    let alpha = f.work("alpha");
+    let beta = f.work("beta");
+    let session = |id, dir, age, prompt| {
+        f.transcript(id, dir, age, &[user(prompt, dir, "2026-01-01T10:00:00Z")]);
+    };
+    session(A, &beta, 5, "newest copy");
+    session(
+        "aaaa1111-1000-4000-8000-000000000001",
+        &alpha,
+        86_400,
+        "old neighbour",
+    );
+    // Empty files count towards the browse cap, but never appear in the filtered result.
+    for n in 0..sessio::discover::CAP {
+        f.transcript(&format!("filler-{n}"), &alpha, 3600, &[]);
+    }
+    let text = f.ok(&["find", "newest", "-n", "1"]);
+    assert!(text.split_whitespace().any(|s| s == "aaaa1111-0"), "{text}");
+    for selector in ["aaaa1111-0", "claude:aaaa1111-0", A] {
+        let shown = f.json(&["show", selector, "--json"]);
+        assert_eq!(shown["title"], "newest copy");
+        assert_eq!(shown["ref"], format!("claude:{A}"));
+    }
+    assert_eq!(f.run(&["show", "claude:aaaa1111"]).status.code(), Some(1));
+    assert_eq!(
+        f.run(&["show", "copilot:aaaa1111-0"]).status.code(),
+        Some(1)
+    );
+    for bad in ["claude:", ":aaaa", "other:aaaa"] {
+        assert_eq!(f.run(&["show", bad]).status.code(), Some(2), "{bad}");
+    }
+}
+
+#[test]
+fn a_pulled_ref_resolves_only_in_the_named_copy() {
+    let f = Fixture::new("host-ref");
+    let projects = f
+        .root
+        .join("claude/.sessio/hosts/sample-peer/projects/sample-project");
+    fs::create_dir_all(&projects).unwrap();
+    let line = user(
+        "copied sample",
+        Path::new("/sample/project"),
+        "2026-01-01T10:00:00Z",
+    );
+    fs::write(projects.join(format!("{A}.jsonl")), format!("{line}\n")).unwrap();
+    let _decoy = Decoy::start(&f, A, "busy");
+    let reference = format!("claude:{A}");
+    let copy = f.json(&["show", &reference, "--host", "sample-peer", "--json"]);
+    assert_eq!(copy["ref"], reference);
+    assert_eq!(copy["host"], "sample-peer");
+    assert_eq!(copy["first_prompt"], "copied sample");
+    assert!(copy["running"].is_null());
+    let local = f.json(&["show", &reference, "--json"]);
+    assert!(local.get("host").is_none());
+    assert_ne!(local["first_prompt"], copy["first_prompt"]);
+    assert_eq!(
+        f.run(&["show", "claude:cccc", "--host", "sample-peer"])
+            .status
+            .code(),
+        Some(1)
+    );
+    assert_eq!(
+        f.run(&["resume", &reference, "--host", "sample-peer", "--print"])
+            .status
+            .code(),
+        Some(2)
+    );
+}
+
+#[test]
 fn show_totals_tokens_once_per_api_response() {
     let f = Fixture::new("tokens");
     let alpha = f.work("alpha");

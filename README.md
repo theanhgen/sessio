@@ -153,7 +153,7 @@ sessions ls --here --open          # unfinished work in this folder's project
 sessions ls --waiting              # running sessions blocked on you
 sessions find "login bug"          # rank by title, project and first prompt
 sessions find --text ECONNRESET    # search inside every transcript (needs rg)
-sessions show 1b6324f5             # recap, first and last prompt, last reply
+sessions show copilot:dddd4444     # recap, first and last prompt, last reply
 sessions resume 1b6324f5           # resume in its own folder, in this terminal
 sessions reply 1b6324f5 "run the tests again"   # one turn, without opening it
 sessions archive 1b6324f5          # hide it; `unarchive` undoes it
@@ -166,7 +166,12 @@ sessions pull lansium              # copy another Mac's transcripts here over ss
 sessions digest --host lansium     # what happened over there; `sessions --host lansium` browses it
 ```
 
-- **Ids** are any prefix only one session has; `ls` prints eight characters.
+- **Session refs** identify the source as well as the native id: `claude:<id>` or `copilot:<id>`.
+  A unique bare id or prefix still works. `ls` and `find` print eight characters when enough,
+  more when needed, and include the source if both agents used the same id. An ambiguous ref
+  lists qualified candidates instead of picking one, even for an action like `reply`.
+  JSON session rows include the full `ref`; for a pulled row, pass its `host` separately:
+  `sessions show claude:aaaa1111 --host sample-peer`. This reads the copy, not the local session.
 - **Filters** for `ls` and `find`: `-p`/`--project <name>`, `--here`, `--open`, `--running`,
   `--waiting`, `--archived`, `-n`/`--limit <N>`.
 - **`--json`** on `ls`, `find` and `show` prints one JSON document with the state the dashboard

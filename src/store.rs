@@ -140,15 +140,18 @@ impl Archive {
     }
 
     /// Pre-0.3.1 archives stored the bare session id; accept either spelling.
-    pub fn contains(&self, key: &str, id: &str) -> bool {
-        self.entries.contains_key(key) || self.entries.contains_key(id)
+    pub fn contains(&self, key: &str, legacy_id: Option<&str>) -> bool {
+        self.archived_at(key, legacy_id).is_some()
     }
 
-    fn archived_at(&self, key: &str, id: &str) -> Option<i64> {
-        self.entries.get(key).or_else(|| self.entries.get(id)).copied()
+    fn archived_at(&self, key: &str, legacy_id: Option<&str>) -> Option<i64> {
+        self.entries
+            .get(key)
+            .or_else(|| legacy_id.and_then(|id| self.entries.get(id)))
+            .copied()
     }
 
-    pub fn toggle(&mut self, key: &str, id: &str) {
+    pub fn toggle(&mut self, key: &str, id: Option<&str>) {
         if self.contains(key, id) {
             self.forget(key, id);
         } else {
@@ -159,7 +162,7 @@ impl Archive {
 
     /// Archive or unarchive outright, for a caller that knows which it wants: through `toggle`,
     /// running `sessions archive` twice would unarchive. Returns whether anything changed.
-    pub fn set(&mut self, key: &str, id: &str, archived: bool) -> bool {
+    pub fn set(&mut self, key: &str, id: Option<&str>, archived: bool) -> bool {
         if self.contains(key, id) == archived {
             return false;
         }
@@ -167,9 +170,11 @@ impl Archive {
         true
     }
 
-    fn forget(&mut self, key: &str, id: &str) {
+    fn forget(&mut self, key: &str, id: Option<&str>) {
         self.entries.remove(key);
-        self.entries.remove(id);
+        if let Some(id) = id {
+            self.entries.remove(id);
+        }
     }
 
     /// Archiving hides a session you are done with. Working in it again says you are not, so any
@@ -179,13 +184,12 @@ impl Archive {
     /// Returns how many were released.
     pub fn release_reactivated<'a>(
         &mut self,
-        rows: impl Iterator<Item = (&'a str, &'a str, i64)>,
+        rows: impl Iterator<Item = (&'a str, Option<&'a str>, i64)>,
     ) -> usize {
-        let stale: Vec<(String, String)> = rows
-            .filter(|(key, id, mtime)| self.archived_at(key, id).is_some_and(|at| *mtime > at))
-            .map(|(key, id, _)| (key.to_string(), id.to_string()))
+        let stale: Vec<_> = rows
+            .filter(|(key, id, mtime)| self.archived_at(key, *id).is_some_and(|at| *mtime > at))
             .collect();
-        for (key, id) in &stale {
+        for &(key, id, _) in &stale {
             self.forget(key, id);
         }
         if !stale.is_empty() {
@@ -195,6 +199,9 @@ impl Archive {
     }
 
     fn save(&self) {
+        if crate::discover::host().is_some() {
+            return; // even a legacy archive in a pulled copy is read-only
+        }
         let mut list: Vec<Entry> = self
             .entries
             .iter()
@@ -216,8 +223,8 @@ mod tests {
     fn archive_accepts_legacy_id_only_entries() {
         let mut a = Archive::default();
         a.entries.insert("abc-123".into(), 0); // pre-0.3.1 shape
-        assert!(a.contains("dir/abc-123.jsonl", "abc-123"));
-        assert!(!a.contains("dir/other.jsonl", "other"));
+        assert!(a.contains("dir/abc-123.jsonl", Some("abc-123")));
+        assert!(!a.contains("dir/other.jsonl", Some("other")));
     }
 
     /// Backed by a throwaway path: `release_reactivated` and `toggle` both persist, and the real
@@ -234,20 +241,23 @@ mod tests {
         a.entries.insert("d/live.jsonl".into(), 1_000);
         a.entries.insert("d/done.jsonl".into(), 1_000);
         let rows = [
-            ("d/live.jsonl", "live", 2_000), // written since — reactivated
-            ("d/done.jsonl", "done", 1_000), // untouched since (equal is not newer)
+            ("d/live.jsonl", Some("live"), 2_000), // written since — reactivated
+            ("d/done.jsonl", Some("done"), 1_000), // untouched since (equal is not newer)
         ];
         assert_eq!(a.release_reactivated(rows.into_iter()), 1);
-        assert!(!a.contains("d/live.jsonl", "live"));
-        assert!(a.contains("d/done.jsonl", "done"));
+        assert!(!a.contains("d/live.jsonl", Some("live")));
+        assert!(a.contains("d/done.jsonl", Some("done")));
     }
 
     #[test]
     fn a_legacy_entry_matched_by_bare_id_is_released_too() {
         let mut a = scratch("legacy");
         a.entries.insert("abc-123".into(), 1_000);
-        assert_eq!(a.release_reactivated([("d/abc-123.jsonl", "abc-123", 2_000)].into_iter()), 1);
-        assert!(!a.contains("d/abc-123.jsonl", "abc-123"));
+        assert_eq!(
+            a.release_reactivated([("d/abc-123.jsonl", Some("abc-123"), 2_000)].into_iter()),
+            1
+        );
+        assert!(!a.contains("d/abc-123.jsonl", Some("abc-123")));
     }
 
     #[test]

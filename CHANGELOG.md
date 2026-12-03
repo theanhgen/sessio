@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Target the right session when agents share an id.** `show`, `resume`, `reply`, `archive`,
+  `unarchive` and `kill` accept `claude:<id>` and `copilot:<id>`. Unique bare prefixes still
+  work; ambiguous ones list qualified candidates. `ls` prints unambiguous abbreviations and
+  JSON session rows add the full `ref`, with `--host` still separate for pulled copies.
+  A matching id no longer gives a Copilot row a Claude session's process or reply state.
+
 ## 1.7.0 - 2026-11-11
 
 ### Added

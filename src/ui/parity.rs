@@ -206,8 +206,14 @@ fn the_composer_owns_the_keyboard_on_both() {
         assert!(p.term.draft.is_none() && p.page.draft.is_none());
         p.keys(&["^r", "Enter"]); // an empty composer sends nothing
         p.keys(&["^r", "o", "k"]);
-        let id = p.term.draft.as_ref().unwrap().0.clone();
-        p.differs("Enter", Step::Send { id, body: "ok".into() });
+        let reference = p.term.draft.as_ref().unwrap().0.clone();
+        p.differs(
+            "Enter",
+            Step::Send {
+                reference,
+                body: "ok".into(),
+            },
+        );
     });
 }
 

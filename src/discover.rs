@@ -8,7 +8,7 @@ pub const CAP: usize = 300;
 
 /// Which agent wrote a session. Claude Code is the original and the default; GitHub Copilot CLI
 /// sessions come from `~/.copilot/session-state` (see `copilot.rs`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub enum Source {
     #[default]
     Claude,
@@ -22,6 +22,10 @@ impl Source {
             Source::Claude => "claude",
             Source::Copilot => "copilot",
         }
+    }
+
+    pub fn qualified(self, id: &str) -> String {
+        format!("{}:{id}", self.as_str())
     }
 }
 

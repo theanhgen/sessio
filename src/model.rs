@@ -63,6 +63,22 @@ pub struct Item {
 }
 
 impl Item {
+    pub fn reference(&self) -> String {
+        self.source.qualified(&self.id)
+    }
+
+    pub fn live<'a>(&self, processes: &'a crate::live::LiveMap) -> Option<&'a crate::live::Live> {
+        match self.source {
+            Source::Claude => processes.get(&self.id),
+            Source::Copilot => None,
+        }
+    }
+
+    /// Only Claude sessions existed when the archive stored bare ids.
+    pub fn legacy_archive_id(&self) -> Option<&str> {
+        (self.source == Source::Claude).then_some(self.id.as_str())
+    }
+
     /// The user-visible reason shown beside the "pick up" marker.
     pub fn open_why(&self) -> Option<&'static str> {
         self.open_reason.map(OpenReason::label)
@@ -85,23 +101,23 @@ pub fn read_detail(source: Source, file: &Path) -> Detail {
 }
 
 pub fn load(extra: &[PathBuf]) -> Vec<Item> {
-    load_with(discover::scan_all(), extra, false)
+    load_with(&discover::scan_all(), extra, false)
 }
 
 /// `load` for a caller that runs once and exits: waits for the git checks instead of reading
 /// unknown as clean, so uncommitted work counts as open on the first and only look.
-pub fn load_settled(extra: &[PathBuf]) -> Vec<Item> {
-    load_with(discover::scan_all(), extra, true)
+pub fn load_settled(rows: &[Row], extra: &[PathBuf]) -> Vec<Item> {
+    load_with(rows, extra, true)
 }
 
 /// Claude Code sessions only — what `--dump-json` compares against the JS original, which has
 /// never heard of Copilot.
 pub fn load_claude(extra: &[PathBuf]) -> Vec<Item> {
-    load_with(discover::scan(&discover::projects_root()), extra, false)
+    load_with(&discover::scan(&discover::projects_root()), extra, false)
 }
 
-fn load_with(rows: Vec<Row>, extra: &[PathBuf], settle: bool) -> Vec<Item> {
-    let selected = discover::select(&rows, CAP, extra);
+fn load_with(rows: &[Row], extra: &[PathBuf], settle: bool) -> Vec<Item> {
+    let selected = discover::select(rows, CAP, extra);
     let parsed = parse_all(&selected);
 
     let mut items: Vec<Item> = selected
@@ -230,7 +246,7 @@ pub fn decay(open: bool, reason: Option<OpenReason>, mtime: i64, now: i64) -> bo
 pub fn tabs_for(items: &[Item], archive: &Archive) -> Vec<String> {
     let live: Vec<&Item> = items
         .iter()
-        .filter(|i| !archive.contains(&i.key, &i.id))
+        .filter(|i| !archive.contains(&i.key, i.legacy_archive_id()))
         .collect();
     let mut tabs = vec![ALL_TAB.to_string()];
     if live.iter().any(|i| i.open) {
@@ -242,7 +258,10 @@ pub fn tabs_for(items: &[Item], archive: &Archive) -> Vec<String> {
             tabs.push(i.project.clone());
         }
     }
-    if items.iter().any(|i| archive.contains(&i.key, &i.id)) {
+    if items
+        .iter()
+        .any(|i| archive.contains(&i.key, i.legacy_archive_id()))
+    {
         tabs.push(ARCHIVED_TAB.to_string());
     }
     tabs

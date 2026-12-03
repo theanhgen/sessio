@@ -28,7 +28,7 @@ Always pass `--json` and parse it. `ls` and `find` return at most 20 sessions un
 | `sessions ls --running --json` | sessions with a `claude` attached right now |
 | `sessions find "<words>" --json` | rank by title, project and first prompt |
 | `sessions find --text "<term>" --json` | search the conversation of every transcript (prompts, replies, tool calls and output), older ones too (needs `rg`); the injected skill/tool lists don't match |
-| `sessions show <id> --json` | one session in full: recap, summary, first and last prompt, last reply |
+| `sessions show <ref> --json` | one session in full: recap, summary, first and last prompt, last reply |
 | `sessions digest --since <30m\|12h\|2d\|1w\|today> --json` | what happened in a window: each session with prompts or file writes in it, its recap, those prompts, the files written |
 | `sessions pull <host>` | copy another machine's transcripts here over ssh (reads only, over there) |
 | `--host <host>` on `ls`, `find`, `show`, `digest` | read that machine's pulled copy instead of this one |
@@ -39,19 +39,20 @@ Filters combine: `sessions ls --here --open --json`. `--archived` lists only arc
 
 ```json
 {
-  "id": "1b6324f5-8b62-42fe-9d4d-11b11e74e54d",
+  "id": "aaaa1111-0000-4000-8000-000000000001",
+  "ref": "claude:aaaa1111-0000-4000-8000-000000000001",
   "source": "claude",
-  "title": "CLI implementation",
-  "project": "sessio",
-  "cwd": "/Users/me/code/sessio",
+  "title": "Sample parser",
+  "project": "sample",
+  "cwd": "/work/sample",
   "branch": "main",
   "modified": "2026-09-18T11:21:31Z",
   "open": true,
   "open_reason": "uncommitted changes",
   "running": { "pid": 1272, "tty": "ttys011", "status": "busy", "waiting_for": null },
   "archived": false,
-  "first_prompt": "what if we make this a cli as well",
-  "transcript": "/Users/me/.claude/projects/-Users-me-code-sessio/1b6324f5-….jsonl"
+  "first_prompt": "Compare the samples",
+  "transcript": "/home/example/.claude/projects/-work-sample/aaaa1111-0000-4000-8000-000000000001.jsonl"
 }
 ```
 
@@ -67,8 +68,10 @@ Filters combine: `sessions ls --here --open --json`. `--archived` lists only arc
   recap is Claude's own goal / state / next-move note, written when the user left the session. It
   is the best single answer to "where did I leave this".
 
-An `<id>` can be any prefix only one session has; `ls` prints eight characters. An ambiguous
-prefix fails and lists the candidates.
+Use the full `ref` from a JSON row for the next command, not just its `id`. A ref is
+`claude:<id>` or `copilot:<id>`; a unique bare id or prefix also works. Ambiguity lists
+qualified candidates, even when two agents used the same full id. If the row has `host`,
+pass `--host <host>` with its ref when reading it; do not drop the host to try a local action.
 
 `digest --json` returns an array of the `ls` objects plus `recap`, `summary`, `prompts`
 (`[{at, text}]`, only those inside the window), `earlier_prompts` (a count) and `files` (paths

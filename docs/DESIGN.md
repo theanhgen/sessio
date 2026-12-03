@@ -82,6 +82,11 @@ words of its title, quoted, at most `TARGET_MAX = 32` columns (`target()`).
   that arrives later (a reply, a `^k`, a session un-archiving itself) names the one it is about,
   not the one highlighted (`a_reply_names_its_session_when_it_lands_after_you_moved`). Messages
   about a folder (`^g`, `^n`) name the folder or repo instead.
+- **A target is not a bare id.** Commands accept `claude:<id>` and `copilot:<id>` within one
+  host scope. A unique prefix still works; an ambiguous one lists qualified candidates. JSON
+  returns the full `ref`, plus `host` on a pulled copy. If Claude and Copilot used the same id,
+  only the Claude row can inherit a Claude pid, and a draft or failed reply stays with its
+  original source when a refresh reorders the rows. A pulled row never inherits either.
 - **Reply (`^r`).** The first `^r` of a run warns that it spends tokens and names the target; the
   composer row reads ` ↳ reply to "x" ` so you see what you answer while you type. `↵` sends:
   `⏳ sending to "x"…` in the feedback row, and until the answer lands the session's tab carries

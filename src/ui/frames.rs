@@ -227,7 +227,7 @@ fn standard() -> App {
     let (w, b, a) = (app.items[0].clone(), app.items[2].clone(), app.items[7].clone());
     app.live.insert(w.id, live(4242, "ttys009", "waiting", "input needed"));
     app.live.insert(b.id, live(5120, "ttys004", "busy", ""));
-    app.archive.toggle(&a.key, &a.id);
+    app.archive.toggle(&a.key, a.legacy_archive_id());
     app.tabs = app.tabs_now();
     app
 }
@@ -360,7 +360,7 @@ fn scenes() -> Vec<(&'static str, Scene)> {
         ("sending", |_, _| {
             let mut app = standard();
             select_session(&mut app, "dark mode tokens");
-            let id = app.items[app.selected().unwrap()].id.clone();
+            let id = app.items[app.selected().unwrap()].reference();
             let _job = app.start_sending(&id, "run the tests again").expect("sends");
             app
         }),
@@ -369,7 +369,7 @@ fn scenes() -> Vec<(&'static str, Scene)> {
             select_session(&mut app, "dark mode tokens");
             let (key, id) = {
                 let it = &app.items[app.selected().unwrap()];
-                (it.key.clone(), it.id.clone())
+                (it.key.clone(), it.reference())
             };
             let job = app.start_sending(&id, "run the migration").expect("sends");
             app.on_replied(&key, &id, &job.title, job.body, false, "Error: API overloaded, try again later");
@@ -456,7 +456,7 @@ fn scenes() -> Vec<(&'static str, Scene)> {
             let mut app = standard();
             // A reply on its way to one session…
             select_session(&mut app, "dark mode tokens");
-            let id = app.items[app.selected().unwrap()].id.clone();
+            let id = app.items[app.selected().unwrap()].reference();
             let _job = app.start_sending(&id, "run the tests again").expect("sends");
             // …a composer open on another…
             select_session(&mut app, "ship the release workflow");

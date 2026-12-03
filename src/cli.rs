@@ -47,21 +47,21 @@ USAGE:
   sessions ls [filters]             list sessions, newest first
   sessions find <text> [filters]    rank by title, project and first prompt
   sessions find --text <term>       search inside every transcript (needs rg)
-  sessions show <id> [--json]       recap, first and last prompt, and the last reply
+  sessions show <ref> [--json]      recap, first and last prompt, and the last reply
   sessions digest [--since 1d]      what happened: per project, each session's recap,
                                     your prompts and the files it changed (30m, 12h,
                                     2d, 1w or today; filters -p, --here, --json)
   sessions pull <host> [--days N]   copy another Mac's transcripts here over ssh, the
                                     last {DEFAULT_DAYS} days by default (0: all); no host lists
                                     the ones pulled before
-  sessions resume <id>              resume it in its own folder, in this terminal
+  sessions resume <ref>             resume it in its own folder, in this terminal
            [--print]                  print the command instead of running it
            [--force]                  resume even though it is already running
-  sessions reply <id> <message>     send one turn without opening it (spends tokens;
+  sessions reply <ref> <message>    send one turn without opening it (spends tokens;
                                     `-` reads the message from stdin; Claude only)
-  sessions archive <id>...          hide from the dashboard and from ls
-  sessions unarchive <id>...
-  sessions kill <id> [--json]       end a running session idle for more than 48h
+  sessions archive <ref>...         hide from the dashboard and from ls
+  sessions unarchive <ref>...
+  sessions kill <ref> [--json]      end a running session idle for more than 48h
                                     (SIGTERM; refuses busy, waiting or recent ones)
   sessions layout save [file]       remember Ghostty's windows, tabs and splits, and
                                     the Claude session in each pane (macOS); the file
@@ -86,7 +86,9 @@ FILTERS (ls, find):
   --host <name>          read a pulled machine instead of this one (ls, find,
                          show, digest and the dashboard); read-only
 
-An <id> is any prefix only one session has; ls prints eight characters.
+A <ref> is claude:<id> or copilot:<id>. A unique id or prefix also works.
+ls prints a safe abbreviation; JSON rows give the full ref. For a pulled row,
+pass its --host separately.
 Marks: ◆ waiting on you · ◉ running · ▶ unfinished
 
 KEYS (the dashboard; ? there explains each):
@@ -294,65 +296,155 @@ struct World {
     items: Vec<Item>,
     archive: Archive,
     live: LiveMap,
+    catalog: Catalog,
 }
 
 impl World {
     fn load(extra: &[PathBuf]) -> Self {
-        let items = model::load_settled(extra);
+        Self::from_catalog(Catalog::scan(), extra)
+    }
+
+    fn from_catalog(catalog: Catalog, extra: &[PathBuf]) -> Self {
+        let items = model::load_settled(&catalog.rows, extra);
         let mut archive = Archive::load();
         // What every dashboard refresh does: a session worked in since it was archived is back.
-        archive.release_reactivated(items.iter().map(|i| (i.key.as_str(), i.id.as_str(), i.mtime)));
-        World { items, archive, live: sessio::live::scan() }
+        archive.release_reactivated(
+            items
+                .iter()
+                .map(|i| (i.key.as_str(), i.legacy_archive_id(), i.mtime)),
+        );
+        World {
+            items,
+            archive,
+            live: sessio::live::scan(),
+            catalog,
+        }
     }
 
     fn archived(&self, it: &Item) -> bool {
-        self.archive.contains(&it.key, &it.id)
+        self.archive.contains(&it.key, it.legacy_archive_id())
     }
 }
 
-/// A session by its id, or by a prefix only it has: `ls` prints eight characters, and those have
-/// to be enough to act on. Looks past the 300-session cap, since an id can come from anywhere.
-fn session(arg: &str) -> Result<(World, usize), Fail> {
-    let rows = discover::scan_all();
-    let row = match rows.iter().find(|r| r.id == arg) {
-        Some(r) => r,
-        None => {
-            let hits: Vec<&discover::Row> =
-                rows.iter().filter(|r| !arg.is_empty() && r.id.starts_with(arg)).collect();
-            // One transcript can sit in two project folders under the same id; that is still one
-            // session, and rows are newest first, so the first is the one to take.
-            let ids: HashSet<&str> = hits.iter().map(|r| r.id.as_str()).collect();
-            match ids.len() {
-                0 => return Err(err(format!("no session '{arg}'"))),
-                1 => hits[0],
-                n => {
-                    let mut some: Vec<&str> = ids.into_iter().collect();
-                    some.sort_unstable();
-                    some.truncate(4);
-                    return Err(err(format!(
-                        "'{arg}' matches {n} sessions ({}{}) — use more of the id",
-                        some.join(", "),
-                        if n > 4 { ", …" } else { "" }
-                    )));
-                }
+/// Resolve and abbreviate against the same host's *whole* inventory, before any cap or filter.
+struct Catalog {
+    rows: Vec<discover::Row>,
+    by_id: Vec<usize>,
+}
+
+impl Catalog {
+    fn scan() -> Self {
+        let rows = discover::scan_all();
+        let mut by_id: Vec<_> = (0..rows.len()).collect();
+        // Stable sort: duplicate files for one native session keep their newest row.
+        by_id.sort_by_key(|&i| (&rows[i].id, rows[i].source));
+        by_id.dedup_by_key(|i| (&rows[*i].id, rows[*i].source));
+        Self { rows, by_id }
+    }
+
+    fn matching(&self, prefix: &str) -> impl Iterator<Item = &discover::Row> {
+        let start = self
+            .by_id
+            .partition_point(|&i| self.rows[i].id.as_str() < prefix);
+        let rest = &self.by_id[start..];
+        let end = rest.partition_point(|&i| self.rows[i].id.starts_with(prefix));
+        rest[..end].iter().map(|&i| &self.rows[i])
+    }
+
+    fn resolve(&self, arg: &str) -> Result<&discover::Row, Fail> {
+        let (source, id) = match arg.split_once(':') {
+            Some((name, id)) => {
+                let source = [Source::Claude, Source::Copilot]
+                    .into_iter()
+                    .find(|s| s.as_str() == name)
+                    .ok_or_else(|| {
+                        usage_err(format!(
+                            "unknown session source '{name}' (claude or copilot)"
+                        ))
+                    })?;
+                (Some(source), id)
+            }
+            None => (None, arg),
+        };
+        if id.is_empty() {
+            return Err(usage_err("a session ref needs a non-empty id"));
+        }
+        let mut hits: Vec<_> = self
+            .matching(id)
+            .filter(|r| source.is_none_or(|s| r.source == s))
+            .collect();
+        // A complete id still wins over a longer id starting with it, but never over another
+        // source's copy of that complete id.
+        let exact = hits.partition_point(|r| r.id == id);
+        if exact > 0 {
+            hits.truncate(exact);
+        }
+        match hits.as_slice() {
+            [] => Err(err(format!("no session '{arg}'"))),
+            [r] => Ok(r),
+            many => {
+                let choices: Vec<_> = many
+                    .iter()
+                    .take(4)
+                    .map(|r| r.source.qualified(&r.id))
+                    .collect();
+                Err(err(format!(
+                    "'{arg}' matches {} sessions ({}{}) — use a qualified ref",
+                    many.len(),
+                    choices.join(", "),
+                    if many.len() > 4 { ", …" } else { "" }
+                )))
             }
         }
-    };
+    }
+
+    fn short(&self, it: &Item) -> String {
+        let id = &it.id;
+        let base = &id[..id.char_indices().nth(8).map_or(id.len(), |(n, _)| n)];
+        let qualify = id.contains(':')
+            || self
+                .matching(id)
+                .any(|r| r.id == *id && r.source != it.source);
+        let mut length = 8;
+        for r in self
+            .matching(base)
+            .filter(|r| r.id != *id && (!qualify || r.source == it.source))
+        {
+            let common = id
+                .chars()
+                .zip(r.id.chars())
+                .take_while(|(a, b)| a == b)
+                .count();
+            length = length.max(common + 1);
+        }
+        let prefix: String = id.chars().take(length).collect();
+        if qualify {
+            it.source.qualified(&prefix)
+        } else {
+            prefix
+        }
+    }
+}
+
+fn session(arg: &str) -> Result<(World, usize), Fail> {
+    let catalog = Catalog::scan();
+    let row = catalog.resolve(arg)?;
     let file = row.file.clone();
-    let w = World::load(std::slice::from_ref(&file));
+    let reference = row.source.qualified(&row.id);
+    let w = World::from_catalog(catalog, std::slice::from_ref(&file));
     let i = w
         .items
         .iter()
         .position(|it| it.file == file)
-        .ok_or_else(|| err(format!("session {} has no prompts in it", short(&row.id))))?;
+        .ok_or_else(|| err(format!("session {reference} has no prompts in it")))?;
     Ok((w, i))
 }
 
-fn one_id<'a>(o: &'a Opts, cmd: &str) -> Result<&'a str, Fail> {
+fn one_ref<'a>(o: &'a Opts, cmd: &str) -> Result<&'a str, Fail> {
     match o.args.as_slice() {
         [id] => Ok(id),
-        [] => Err(usage_err(format!("{cmd} needs a session id"))),
-        _ => Err(usage_err(format!("{cmd} takes one session id"))),
+        [] => Err(usage_err(format!("{cmd} needs a session ref"))),
+        _ => Err(usage_err(format!("{cmd} takes one session ref"))),
     }
 }
 
@@ -387,7 +479,7 @@ fn list(o: &Opts, query: Option<&str>) -> Result<(), Fail> {
     let mut idx: Vec<usize> = (0..w.items.len())
         .filter(|&i| {
             let it = &w.items[i];
-            let live = w.live.get(&it.id);
+            let live = it.live(&w.live);
             w.archived(it) == o.archived
                 && project.as_ref().is_none_or(|p| it.project == *p)
                 && (!o.open || it.open)
@@ -455,7 +547,7 @@ fn rows_text(w: &World, idx: &[usize], width: usize) -> String {
         let line = format!(
             "{} {}  {:>3}  {}  {}",
             mark(w, it),
-            short(&it.id),
+            w.catalog.short(it),
             ui::ago(it.mtime),
             pad(&it.project, pw),
             one_line(&it.name)
@@ -468,7 +560,7 @@ fn rows_text(w: &World, idx: &[usize], width: usize) -> String {
 
 /// The one state worth a glyph, in the dashboard's order: waiting on you, running, unfinished.
 fn mark(w: &World, it: &Item) -> char {
-    match w.live.get(&it.id) {
+    match it.live(&w.live) {
         Some(l) if l.needs_you() => '◆',
         Some(_) => '◉',
         None if it.open => '▶',
@@ -479,7 +571,7 @@ fn mark(w: &World, it: &Item) -> char {
 // ---------- show ----------
 
 fn show(o: &Opts) -> Result<(), Fail> {
-    let (w, i) = session(one_id(o, "show")?)?;
+    let (w, i) = session(one_ref(o, "show")?)?;
     let it = &w.items[i];
     let d = model::read_detail(it.source, &it.file);
     // The detail read has the latest title; the head read may only have the first.
@@ -501,7 +593,10 @@ fn show(o: &Opts) -> Result<(), Fail> {
 
     let mut s = format!("{}\n", one_line(title));
     let mut field = |k: &str, v: &str| s.push_str(&format!("  {k:<9} {v}\n"));
-    field("id", &it.id);
+    field("ref", &it.reference());
+    if let Some(host) = discover::host() {
+        field("host", host);
+    }
     if it.source != Source::Claude {
         field("source", it.source.as_str());
     }
@@ -514,7 +609,7 @@ fn show(o: &Opts) -> Result<(), Fail> {
     }
     let n = d.count;
     field("updated", &format!("{} ago · {n} prompt{}", ui::ago(it.mtime), if n == 1 { "" } else { "s" }));
-    if let Some(l) = w.live.get(&it.id) {
+    if let Some(l) = it.live(&w.live) {
         let what = if l.needs_you() { "◆ waiting on you" } else { "◉ running" };
         field("status", &format!("{what} — {}", ui::running_where(l)));
     }
@@ -836,7 +931,12 @@ fn digest(o: &Opts) -> Result<(), Fail> {
                 .unwrap_or_default();
             // The age is of the last prompt, not of the file: opening a session (a layout
             // restore) touches the file without anything happening in it.
-            let head = format!("  {}  {:>3}  {}{branch}", short(&it.id), ui::ago(last_at(*i, a)), one_line(title));
+            let head = format!(
+                "  {}  {:>3}  {}{branch}",
+                w.catalog.short(it),
+                ui::ago(last_at(*i, a)),
+                one_line(title)
+            );
             s.push_str(&clip(&head, width));
             s.push('\n');
             // The recap is the best single answer to "what happened", so it is never clipped.
@@ -905,11 +1005,11 @@ fn local_time(ms: i64, now: i64) -> String {
 // ---------- resume / reply / archive ----------
 
 fn resume_cmd(o: &Opts) -> Result<(), Fail> {
-    let (w, i) = session(one_id(o, "resume")?)?;
+    let (w, i) = session(one_ref(o, "resume")?)?;
     let it = &w.items[i];
     let cwd = it.cwd.as_deref().map(Path::new);
     let manual = resume::manual_command(cwd, it.source, &it.id);
-    let running = w.live.get(&it.id);
+    let running = it.live(&w.live);
 
     if o.print {
         if let Some(l) = running {
@@ -984,7 +1084,7 @@ fn layout_cmd(o: &Opts) -> Result<(), Fail> {
 /// One turn through `claude -p --resume`, as `^r` sends it, with the answer on stdout.
 fn reply(o: &Opts) -> Result<(), Fail> {
     let Some((id, words)) = o.args.split_first() else {
-        return Err(usage_err("reply needs a session id and a message"));
+        return Err(usage_err("reply needs a session ref and a message"));
     };
     let msg = if words == ["-"] {
         let mut m = String::new();
@@ -1004,11 +1104,11 @@ fn reply(o: &Opts) -> Result<(), Fail> {
         return Err(err(format!(
             "reply is Claude-only — resume this {} session instead: sessions resume {}",
             it.source.as_str(),
-            short(&it.id)
+            it.reference()
         )));
     }
     // There is no safe way to put text into the stdin of a `claude` someone is sitting in front of.
-    if let Some(l) = w.live.get(&it.id) {
+    if let Some(l) = it.live(&w.live) {
         return Err(err(format!("that session is running ({}) — answer it there", ui::running_where(l))));
     }
     if std::io::stderr().is_terminal() {
@@ -1042,19 +1142,26 @@ fn reply(o: &Opts) -> Result<(), Fail> {
 fn archive(o: &Opts, archived: bool) -> Result<(), Fail> {
     if o.args.is_empty() {
         let cmd = if archived { "archive" } else { "unarchive" };
-        return Err(usage_err(format!("{cmd} needs at least one session id")));
+        return Err(usage_err(format!("{cmd} needs at least one session ref")));
     }
     let mut s = String::new();
     for arg in &o.args {
         let (mut w, i) = session(arg)?;
-        let (key, id, title) = (w.items[i].key.clone(), w.items[i].id.clone(), one_line(&w.items[i].name));
-        let verb = match (archived, w.archive.set(&key, &id, archived)) {
+        let it = &w.items[i];
+        let verb = match (
+            archived,
+            w.archive.set(&it.key, it.legacy_archive_id(), archived),
+        ) {
             (true, true) => "archived",
             (true, false) => "already archived",
             (false, true) => "unarchived",
             (false, false) => "not archived",
         };
-        s.push_str(&format!("{verb}  {}  {title}\n", short(&id)));
+        s.push_str(&format!(
+            "{verb}  {}  {}\n",
+            w.catalog.short(it),
+            one_line(&it.name)
+        ));
     }
     out(&s);
     Ok(())
@@ -1064,27 +1171,31 @@ fn archive(o: &Opts, archived: bool) -> Result<(), Fail> {
 /// rules. There is no second press to ask for here — running the command is the consent — so the
 /// rules themselves are the whole guard, and `kill::end` re-checks the pid before signalling.
 fn kill_cmd(o: &Opts) -> Result<(), Fail> {
-    let (w, i) = session(one_id(o, "kill")?)?;
+    let (w, i) = session(one_ref(o, "kill")?)?;
     let it = &w.items[i];
     if it.source != Source::Claude {
-        return Err(err(format!("won't end {}: kill is Claude-only", short(&it.id))));
+        return Err(err(format!(
+            "won't end {}: kill is Claude-only",
+            it.reference()
+        )));
     }
-    let live = w.live.get(&it.id);
+    let live = it.live(&w.live);
     let v = sessio::kill::verdict(live, it.mtime, model::now_ms());
     if let Some(why) = v.refusal() {
-        return Err(err(format!("won't end {}: {why}", short(&it.id))));
+        return Err(err(format!("won't end {}: {why}", w.catalog.short(it))));
     }
     let (Some(l), sessio::kill::Verdict::Stale { idle_ms }) = (live, v) else {
         unreachable!("no refusal means stale, and stale means running");
     };
     let outcome = sessio::kill::end(&it.id, l.pid)
-        .map_err(|why| err(format!("won't end {}: {why}", short(&it.id))))?;
+        .map_err(|why| err(format!("won't end {}: {why}", w.catalog.short(it))))?;
     let ended = outcome == sessio::kill::Outcome::Ended;
     let days = sessio::kill::idle_days(idle_ms);
     let title = one_line(&it.name);
     if o.json {
         let j = KillJson {
             id: &it.id,
+            r#ref: it.reference(),
             title: &title,
             pid: l.pid,
             tty: (!l.tty.is_empty()).then_some(l.tty.as_str()),
@@ -1093,7 +1204,11 @@ fn kill_cmd(o: &Opts) -> Result<(), Fail> {
         };
         out(&format!("{}\n", serde_json::to_string(&j).expect("plain data")));
     } else if ended {
-        out(&format!("ended  {}  pid {} · idle {days}d  {title}\n", short(&it.id), l.pid));
+        out(&format!(
+            "ended  {}  pid {} · idle {days}d  {title}\n",
+            w.catalog.short(it),
+            l.pid
+        ));
     }
     if ended {
         Ok(())
@@ -1107,6 +1222,7 @@ fn kill_cmd(o: &Opts) -> Result<(), Fail> {
 #[derive(serde::Serialize)]
 struct KillJson<'a> {
     id: &'a str,
+    r#ref: String,
     title: &'a str,
     pid: i32,
     tty: Option<&'a str>,
@@ -1127,6 +1243,7 @@ struct RunningJson<'a> {
 #[derive(serde::Serialize)]
 struct SessionJson<'a> {
     id: &'a str,
+    r#ref: String,
     /// The machine it ran on, under `--host`; absent for this one.
     #[serde(skip_serializing_if = "Option::is_none")]
     host: Option<&'static str>,
@@ -1162,6 +1279,7 @@ fn session_json<'a>(w: &'a World, it: &'a Item, title: &'a str) -> SessionJson<'
     let some = |s: &'a str| (!s.is_empty()).then_some(s);
     SessionJson {
         id: &it.id,
+        r#ref: it.reference(),
         host: discover::host(),
         source: it.source.as_str(),
         title,
@@ -1173,7 +1291,7 @@ fn session_json<'a>(w: &'a World, it: &'a Item, title: &'a str) -> SessionJson<'
             .unwrap_or_default(),
         open: it.open,
         open_reason: it.open_why(),
-        running: w.live.get(&it.id).map(|l| RunningJson {
+        running: it.live(&w.live).map(|l| RunningJson {
             pid: l.pid,
             tty: some(&l.tty),
             status: some(&l.status),
@@ -1199,10 +1317,6 @@ fn term_width() -> usize {
         return usize::MAX;
     }
     ratatui::crossterm::terminal::size().map_or(usize::MAX, |(c, _)| c as usize)
-}
-
-fn short(id: &str) -> &str {
-    id.get(..8).unwrap_or(id)
 }
 
 /// A title as one line: a first prompt can run to paragraphs.
@@ -1321,9 +1435,4 @@ mod tests {
         assert_eq!(pad("abcdef", 4), "abc…");
     }
 
-    #[test]
-    fn a_short_id_is_eight_characters_or_the_whole_id() {
-        assert_eq!(short("3f2a91c0-1111-2222-3333-444455556666"), "3f2a91c0");
-        assert_eq!(short("abc"), "abc");
-    }
 }
