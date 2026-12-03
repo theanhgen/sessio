@@ -27,6 +27,8 @@ pub const COMMANDS: &[&str] = &[
     "resume",
     "reply",
     "name",
+    "pin",
+    "unpin",
     "archive",
     "unarchive",
     "kill",
@@ -86,6 +88,8 @@ USAGE:
                                       considering another send. Never auto-resends.
   sessions name <ref> \"label\"       set a private local alias; JSON keeps the native title
   sessions name <ref> --clear       remove the alias without renaming the session
+  sessions pin <ref>                bookmark a local session; never starts an agent
+  sessions unpin <ref>              remove its bookmark, not its transcript
   sessions archive <ref>...         hide from the dashboard and from ls
   sessions unarchive <ref>...
   sessions kill <ref> [--json]      end a running session idle for more than 48h
@@ -110,6 +114,8 @@ FILTERS (ls, find):
                          use instead of --here or -p, never with --host
   --open                 unfinished work   --running    attached Claude or running/blocked job
   --waiting              waiting on you    --archived   archived sessions only
+  --pinned               ls only: local bookmarks, including helpers and sessions older
+                         than the newest 300; archive hides a pin without removing it
   --source <agent>       only claude, copilot or codex (codex includes helpers)
   --helpers              include helper runs alongside ordinary sessions; a full id/ref
                          in find or a find --text hit also includes the matching helper
@@ -126,7 +132,8 @@ Fresh background jobs join their Claude transcripts (SESSIO_AGENTS=0 disables).
 Blocked jobs show why; background sessions open with `claude agents`, not resume/reply/kill.
 
 KEYS (the dashboard; ? there explains each):
-  ↑/↓ project · ←/→ session · type to filter · ^w/⌥⌫ word · ^u/⌘⌫ clear
+  ↑/↓ project or collection (★ pinned includes older bookmarks) · ←/→ session
+  type to filter · ^w/⌥⌫ word · ^u/⌘⌫ clear
   ^f search-in-text · ^a archive · ⇥/^e expand-reply · PgUp/PgDn scroll-reply
   ^r reply · ^t follow · ^g issues · ^k end-stale
   ↵ resume · ^o new-window · ^n new-session · ? help · esc quit · ^c quit
@@ -204,6 +211,8 @@ fn dispatch(cmd: &str, o: &Opts) -> Result<(), Fail> {
         "resume" => resume_cmd(o),
         "reply" => reply(o),
         "name" => name(o),
+        "pin" => pin(o, true),
+        "unpin" => pin(o, false),
         "archive" => archive(o, true),
         "unarchive" => archive(o, false),
         "kill" => kill_cmd(o),
@@ -226,6 +235,7 @@ struct Opts {
     running: bool,
     waiting: bool,
     archived: bool,
+    pinned: bool,
     helpers: bool,
     json: bool,
     text: bool,
@@ -260,7 +270,7 @@ const HOST_COMMANDS: &[&str] = &["ls", "find", "show", "tail", "digest"];
 /// misspells `--open` should hear about it, not get every session back.
 fn flags_for(cmd: &str) -> Vec<&'static str> {
     match cmd {
-        "ls" => [LIST_FLAGS, &["--repo"]].concat(),
+        "ls" => [LIST_FLAGS, &["--repo", "--pinned"]].concat(),
         "find" => [LIST_FLAGS, &["--text"]].concat(),
         "show" => vec!["--json", "--host"],
         "tail" => vec!["--limit", "--json", "--host"],
@@ -341,6 +351,7 @@ fn parse(cmd: &str, raw: &[String]) -> Result<Opts, Fail> {
             "--running" => o.running = true,
             "--waiting" => o.waiting = true,
             "--archived" => o.archived = true,
+            "--pinned" => o.pinned = true,
             "--helpers" => o.helpers = true,
             "--json" => o.json = true,
             "--text" => o.text = true,
@@ -353,6 +364,11 @@ fn parse(cmd: &str, raw: &[String]) -> Result<Opts, Fail> {
             "--days" => o.days = Some(value.parse().map_err(|_| usage_err("--days takes a number"))?),
             _ => unreachable!("every allowed flag is handled"),
         }
+    }
+    if o.pinned && o.host.is_some() {
+        return Err(usage_err(
+            "--pinned lists this machine's bookmarks; not available with --host",
+        ));
     }
     if o.repo && o.host.is_some() {
         return Err(usage_err(
@@ -388,12 +404,34 @@ struct World {
 }
 
 impl World {
-    fn load(extra: &[PathBuf]) -> Self {
-        Self::from_catalog(Catalog::scan(), extra)
-    }
-
-    fn from_catalog(catalog: Catalog, extra: &[PathBuf]) -> Self {
-        let mut items = model::load_settled(&catalog.rows, extra, &store::local_aliases());
+    fn from_catalog(
+        catalog: Catalog,
+        mut extra: Vec<PathBuf>,
+        list_pins: bool,
+    ) -> Result<Self, Fail> {
+        let pins = match store::local_pins() {
+            Ok(pins) => pins,
+            Err(e) if list_pins => return Err(err(format!("can't read pins: {e}"))),
+            Err(_) => Default::default(),
+        };
+        let files = model::pinned_files(&catalog.rows, &pins);
+        if list_pins {
+            extra.extend(files.iter().cloned());
+        }
+        let mut items = model::load_settled(&catalog.rows, &extra, &store::local_aliases(), &files);
+        if list_pins {
+            let found: store::Pins = items
+                .iter()
+                .filter(|it| it.pinned)
+                .map(Item::reference)
+                .collect();
+            for missing in pins.difference(&found) {
+                eprintln!(
+                    "sessions: pinned transcript unavailable: {}",
+                    sanitize(missing)
+                );
+            }
+        }
         sessio::jobs::annotate(&mut items, &catalog.rows);
         let mut archive = Archive::load();
         // What every dashboard refresh does: a session worked in since it was archived is back.
@@ -402,12 +440,12 @@ impl World {
                 .iter()
                 .map(|i| (i.key.as_str(), i.legacy_archive_id(), i.mtime)),
         );
-        World {
+        Ok(World {
             items,
             archive,
             live: sessio::live::scan(),
             catalog,
-        }
+        })
     }
 
     fn archived(&self, it: &Item) -> bool {
@@ -510,7 +548,7 @@ fn session(arg: &str) -> Result<(World, usize), Fail> {
     let row = catalog.resolve(arg)?;
     let file = row.file.clone();
     let reference = row.source.qualified(&row.id);
-    let w = World::from_catalog(catalog, std::slice::from_ref(&file));
+    let w = World::from_catalog(catalog, vec![file.clone()], false)?;
     let i = w
         .items
         .iter()
@@ -564,7 +602,7 @@ fn list(o: &Opts, query: Option<&str>) -> Result<(), Fail> {
             );
         }
     }
-    let w = World::from_catalog(catalog, &extra);
+    let w = World::from_catalog(catalog, extra, o.pinned)?;
     let hits: Option<HashSet<String>> =
         files.map(|fs| fs.iter().filter_map(|f| discover::key_for_file(f)).collect());
     let project = project_filter(o, &w)?;
@@ -573,8 +611,10 @@ fn list(o: &Opts, query: Option<&str>) -> Result<(), Fail> {
         .filter(|&i| {
             let it = &w.items[i];
             w.archived(it) == o.archived
+                && (!o.pinned || it.pinned)
                 && (!it.is_helper()
                     || o.helpers
+                    || o.pinned
                     || o.source == Some(Source::Codex)
                     || o.text
                     || query.is_some_and(|q| it.matches_identity(q)))
@@ -783,6 +823,9 @@ fn show(o: &Opts) -> Result<(), Fail> {
     }
     if w.archived(it) {
         field("archived", "yes");
+    }
+    if it.pinned {
+        field("pinned", "yes");
     }
     if let Some(t) = &d.tokens {
         field("tokens", &ui::tokens_fmt(t));
@@ -1069,7 +1112,7 @@ fn digest(o: &Opts) -> Result<(), Fail> {
         let reach = s.at - i64::from(s.days) * 86_400_000;
         (s.days > 0 && since < reach).then_some(s.days)
     });
-    let w = World::load(&[]);
+    let w = World::from_catalog(Catalog::scan(), vec![], false)?;
     let project = project_filter(o, &w)?;
 
     // A session counts when something happened in it inside the window: a prompt, or a file
@@ -1460,6 +1503,30 @@ fn name(o: &Opts) -> Result<(), Fail> {
     Ok(())
 }
 
+fn pin(o: &Opts, pinned: bool) -> Result<(), Fail> {
+    let arg = one_ref(o, if pinned { "pin" } else { "unpin" })?;
+    // A vanished transcript can still be unpinned by its exact saved ref. Never resolve a
+    // saved ref as a prefix of some other, newer session.
+    let pins = store::local_pins().map_err(|e| err(format!("can't read pins: {e}")))?;
+    let reference = if pins.contains(arg) {
+        arg.to_owned()
+    } else {
+        let catalog = Catalog::scan();
+        let row = catalog.resolve(arg)?;
+        row.source.qualified(&row.id)
+    };
+    let changed =
+        store::set_pin(&reference, pinned).map_err(|e| err(format!("can't save pins: {e}")))?;
+    let verb = match (pinned, changed) {
+        (true, true) => "pinned",
+        (true, false) => "already pinned",
+        (false, true) => "unpinned",
+        (false, false) => "not pinned",
+    };
+    out(&format!("{verb}  {}\n", sanitize(&reference)));
+    Ok(())
+}
+
 fn archive(o: &Opts, archived: bool) -> Result<(), Fail> {
     if o.args.is_empty() {
         let cmd = if archived { "archive" } else { "unarchive" };
@@ -1601,6 +1668,7 @@ struct SessionJson<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     background: Option<&'a sessio::jobs::Background>,
     archived: bool,
+    pinned: bool,
     first_prompt: Option<&'a str>,
     transcript: String,
 }
@@ -1646,6 +1714,7 @@ fn session_json<'a>(w: &'a World, it: &'a Item, title: &'a str) -> SessionJson<'
             waiting_for: some(&l.waiting_for),
         }),
         archived: w.archived(it),
+        pinned: it.pinned,
         first_prompt: it.first.as_deref(),
         transcript: it.file.display().to_string(),
     }

@@ -93,6 +93,7 @@ fn item(n: usize, s: &S) -> Item {
         title: Some(s.name.into()),
         name: s.name.into(),
         alias: None,
+        pinned: false,
         project: s.project.into(),
         hay: format!("{} {} {}", s.name, s.project, s.first).to_lowercase(),
         detail: Some(Detail {
@@ -272,7 +273,8 @@ fn scenes() -> Vec<(&'static str, Scene)> {
                 late_rename::write(&root, "dddd4444-0000-4000-8000-000000000004");
                 let mut rows = discover::scan(&root);
                 rows[0].mtime = NOW - 60_000;
-                let mut items = model::load_settled(&rows, &[], &Default::default());
+                let mut items =
+                    model::load_settled(&rows, &[], &Default::default(), &Default::default());
                 std::fs::remove_dir_all(root).unwrap();
                 items.pop().unwrap()
             });
@@ -292,6 +294,14 @@ fn scenes() -> Vec<(&'static str, Scene)> {
             app.items[0].rebuild_hay();
             app.q = "redirect".into(); // find the alias by its native title
             app.requery();
+            app
+        }),
+        ("pinned", |_, _| {
+            let mut app = standard();
+            app.items[0].pinned = true;
+            app.items[4].pinned = true;
+            app.rebuild_tabs();
+            select_tab(&mut app, PINNED_TAB);
             app
         }),
         ("waiting", |_, _| {

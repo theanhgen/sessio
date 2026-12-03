@@ -1,7 +1,7 @@
 //! sessio-local state under `<claude-home>/.sessio`. Port of the archive + cache persistence
 //! helpers at bin/sessio.mjs:18-43.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -18,6 +18,8 @@ pub fn archive_file() -> PathBuf {
 
 /// Local aliases use the full source-qualified ref, never a path, prefix or title.
 pub type Aliases = BTreeMap<String, String>;
+/// Bookmarks are identities, not paths or instructions to start a session.
+pub type Pins = BTreeSet<String>;
 
 pub fn alias_label(label: &str) -> Option<&str> {
     let trimmed = crate::safety::js_trim(label);
@@ -28,23 +30,30 @@ pub fn alias_label(label: &str) -> Option<&str> {
     .then_some(trimmed)
 }
 
-fn read_aliases(file: &Path) -> io::Result<Aliases> {
+fn read_local<T: serde::de::DeserializeOwned + Default>(file: &Path) -> io::Result<T> {
+    if crate::discover::host().is_some() {
+        return Ok(T::default());
+    }
     match fs::read(file) {
         Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Aliases::new()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(T::default()),
         Err(e) => Err(e),
     }
 }
 
 pub fn local_aliases() -> Aliases {
-    if crate::discover::host().is_some() {
-        return Aliases::new();
-    }
-    read_aliases(&state_dir().join("aliases.json")).unwrap_or_default()
+    read_local(&state_dir().join("aliases.json")).unwrap_or_default()
+}
+
+pub fn local_pins() -> io::Result<Pins> {
+    read_local(&state_dir().join("pins.json"))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub fn set_alias(reference: &str, label: Option<&str>) -> io::Result<()> {
+fn update_local<T: serde::de::DeserializeOwned + serde::Serialize + Default>(
+    name: &str,
+    edit: impl FnOnce(&mut T) -> bool,
+) -> io::Result<bool> {
     let dir = state_dir();
     if crate::discover::host().is_some() {
         return Err(io::Error::other("pulled sessions are read-only"));
@@ -56,23 +65,43 @@ pub fn set_alias(reference: &str, label: Option<&str>) -> io::Result<()> {
     opts.write(true).create(true).truncate(false);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
-    let lock = opts.open(dir.join("aliases.lock"))?;
+    let lock = opts.open(dir.join(format!("{name}.lock")))?;
     lock.lock()?;
-    let file = dir.join("aliases.json");
-    let mut aliases = read_aliases(&file)?;
-    if aliases.get(reference).map(String::as_str) != label {
-        match label {
-            Some(label) => aliases.insert(reference.to_owned(), label.to_owned()),
-            None => aliases.remove(reference),
-        };
-        if !save_private_json(&file, &aliases) {
-            return Err(io::Error::other(format!(
-                "could not write {}",
-                file.display()
-            )));
-        }
+    let file = dir.join(format!("{name}.json"));
+    let mut state = read_local(&file)?;
+    let changed = edit(&mut state);
+    if changed && !save_private_json(&file, &state) {
+        return Err(io::Error::other(format!(
+            "could not write {}",
+            file.display()
+        )));
     }
+    Ok(changed)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn set_alias(reference: &str, label: Option<&str>) -> io::Result<()> {
+    update_local("aliases", |aliases: &mut Aliases| match label {
+        Some(label) => {
+            aliases
+                .insert(reference.to_owned(), label.to_owned())
+                .as_deref()
+                != Some(label)
+        }
+        None => aliases.remove(reference).is_some(),
+    })?;
     Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn set_pin(reference: &str, pinned: bool) -> io::Result<bool> {
+    update_local("pins", |pins: &mut Pins| {
+        if pinned {
+            pins.insert(reference.to_owned())
+        } else {
+            pins.remove(reference)
+        }
+    })
 }
 
 /// Write owner-only JSON atomically: temp file in the same directory, then rename.

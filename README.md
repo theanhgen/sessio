@@ -82,7 +82,7 @@ Every [release](https://github.com/theanhgen/sessio/releases) has a `.tar.gz` pe
 - **Counts in the project panel** — beside every tab, right-aligned: sessions touched in the last 24 hours (`·` for none), then all of them. The panel drops the numbers before it abbreviates a name.
 - **`⏸ open` tab** — "pick up where you left off": surfaces unfinished sessions (Claude ended asking/proposing and you didn't answer, a prompt got no reply, Claude's recap says the move is yours, or the folder has uncommitted git changes — marked on that folder's newest session). Open sessions are marked with an amber `▶` in any view, and the preview says which reason applies: `▶ unfinished · your prompt got no reply`.
 - **`◆ waiting` tab** — right below `⏸ open`, while any running session has stopped on a question or permission prompt: exactly those sessions, one `↑↓` away. It disappears again once nothing is waiting. The key bar counts them exactly (`◆ 3 waiting on you`) and never drops that hint, however narrow the window.
-- **🔍 Type to filter** — narrows the selected tab among the 300 most recent sessions. Type a branch, part of the working directory, a source (`claude`, `copilot`, `codex`), or words from the alias, native title, project or first prompt. Paste a full `source:id` or native id to put that session first. Exact aliases come next, then literal matches; only if none match does sessio show fuzzy matches (`3 fuzzy matches · none exact`). `^w` (or `⌥⌫`) drops a word; `^u` (or `⌘⌫`) clears the query.
+- **🔍 Type to filter** — narrows the selected tab among the 300 most recent sessions plus your pins. Type a branch, part of the working directory, a source (`claude`, `copilot`, `codex`), or words from the alias, native title, project or first prompt. Paste a full `source:id` or native id to put that session first. Exact aliases come next, then literal matches; only if none match does sessio show fuzzy matches (`3 fuzzy matches · none exact`). `^w` (or `⌥⌫`) drops a word; `^u` (or `⌘⌫`) clears the query.
 - **`^f` full-text search** — greps the full transcript body for the query, across *all* supported sessions on disk, including ones older than the 300 the list browses. Only the conversation counts: your prompts, the replies, tool calls and their output, and titles recorded in the transcript. What the agent injects around it (the skill and tool lists, CLAUDE.md, `<system-reminder>` blocks, copies of API requests) is the same in nearly every session, so a match there is ignored. The query row turns to `search in text · all sessions` and shows `searching…`, the match count, or `✗ failed` with the reason in the feedback row. `esc` goes back to filtering the same query. An empty list says why — no sessions yet, nothing in this tab, no filter match, no transcript match — and which key gets you out.
 - **`^a` archive** — hides a session you're done with from every tab; press again to unarchive. Archived sessions collect in a `🗄 archived` tab (you can still resume from there). The feedback row names the session and says how to get it back (`↑↓ to 🗄 archived, then ^a`). **A session you work in again comes back out on its own** — archiving records when you hid it, and anything written to afterwards is un-hidden on the next refresh. This is a sessio-local declutter list only — the transcript files are never touched, so `claude --resume` still works and Claude's own cleanup still applies.
 - **Live refresh** — the list updates every 2s. `●` and `○` show transcript age. `◉` means sessio observed an attached Claude process (registry checked against `ps`) or a fresh background job reported `running`. Without an applicable job or attached process, local Claude says `not running`. Copilot, Codex and pulled `--host` rows say `status unknown`.
@@ -130,15 +130,15 @@ sessio lists local sessions newest first, grouped by folder:
   moves it to the archive; unarchiving returns it to helpers. No parent session is inferred.
   Running detection, reply, follow, kill and digest activity are Claude-only. SQLite-only history is not read.
 
-Missing sources are skipped. All three share the same 300-session browse cap.
+Missing sources are skipped. All three share the same 300-session browse cap; the dashboard also loads older bookmarks.
 
 ## Keys
 
 | Key | Action |
 |---|---|
-| `↑` / `↓` | switch project or collection, including `⚙ helpers` for Codex companion and exec runs. To list a repo across worktrees, use `sessions ls --repo` |
+| `↑` / `↓` | switch project or collection, including `★ pinned` for bookmarks and `⚙ helpers` for Codex companion and exec runs. To list a repo across worktrees, use `sessions ls --repo` |
 | `←` / `→` | move between session tabs (`→` reveals more) |
-| type | filter the newest 300 by alias, title, project, first prompt, branch, cwd, source or exact ref, within the selected tab |
+| type | filter the newest 300 plus pins by alias, title, project, first prompt, branch, cwd, source or exact ref, within the selected tab |
 | `^w` / `⌥⌫` | delete the last word of the query |
 | `^u` / `⌘⌫` | clear the whole query |
 | `^f` | full-text search the current query across every transcript on disk, past the 300 too (needs ripgrep) |
@@ -176,6 +176,9 @@ sessions resume 1b6324f5           # resume in its own folder, in this terminal
 sessions reply claude:1b6324f5 "Which tests passed?" --json   # one turn, without opening it
 sessions name claude:1b6324f5 "Login fix"  # label it in sessio only
 sessions name claude:1b6324f5 --clear      # use its native title again
+sessions pin claude:1b6324f5       # bookmark without opening it
+sessions ls --pinned               # bookmarks, newest first, even beyond the browse cap
+sessions unpin claude:1b6324f5     # remove the bookmark only
 sessions archive 1b6324f5          # hide it; `unarchive` undoes it
 sessions kill 1b6324f5             # end its claude, if it has sat idle for more than 48h
 sessions layout save               # remember Ghostty's windows, splits and their sessions
@@ -198,6 +201,12 @@ sessions digest --host lansium     # what happened over there; `sessions --host 
   JSON session rows keep `title` and add `alias` (or `null`). Aliases are stored only in sessio's
   owner-only `aliases.json`, beside `archived.json`; no agent file is renamed or edited. Pulled
   copies do not inherit aliases, and `name` refuses `--host`.
+- **Bookmarks.** `pin` saves the full local ref in sessio's owner-only `pins.json`. Use `↑↓`
+  to reach `★ pinned`, or `ls --pinned` to list bookmarks, including helpers. Both reach past
+  the newest 300; ordinary `ls` stays capped. Archiving hides a bookmark without removing it
+  (`ls --pinned --archived` shows hidden pins). If a transcript goes missing, `ls --pinned`
+  reports its ref on stderr; `unpin` accepts that full ref. Pins do not preserve transcripts,
+  start agents or apply to pulled copies. Session JSON rows include a `pinned` boolean.
 - **`tail`** reads a transcript once, whether the session is saved, running or a pulled copy.
   It shows who spoke and when: your prompts, assistant text and tool names, not tool arguments
   or results. Consecutive calls count as one entry (`bash ×3 · rg · read_bash`), with the
@@ -343,11 +352,11 @@ quit it and start `sessions` again.
 
 ## How it works
 
-`sessio` reads Claude Code's transcript files at `~/.claude/projects/**/*.jsonl` (or under `$CLAUDE_CONFIG_DIR` if you've relocated it), Copilot CLI's `events.jsonl` files and Codex CLI's dated rollouts. Claude process evidence comes from `~/.claude/sessions` and `ps`; background state comes from job records, re-parsed only when their mtime changes. Only the 300 most-recent sessions are read while browsing; full-text search loads every matching session, including matches older than that cap.
+`sessio` reads Claude Code's transcript files at `~/.claude/projects/**/*.jsonl` (or under `$CLAUDE_CONFIG_DIR` if you've relocated it), Copilot CLI's `events.jsonl` files and Codex CLI's dated rollouts. Claude process evidence comes from `~/.claude/sessions` and `ps`; background state comes from job records, re-parsed only when their mtime changes. Browsing reads the 300 most recent sessions plus bookmarks; full-text search also loads older matches.
 
 The list checks the last 64 KiB of each Claude transcript for `/rename`, so you can find a newly renamed session without opening its preview. `show` reads the whole transcript, including renames between the list's head and tail reads.
 
-A full cold scan of those 300 takes about 40ms, so there is no metadata cache to go stale — every refresh re-reads from disk. The state sessio keeps, all written owner-only in `~/.claude/.sessio/`: your archive list (`archived.json`) and, if you use `sessions layout`, `layout.json`, `layout.prev.json` and the empty `layout.prev.json.lock` that saves lock. On macOS the notification icon is cached as `~/Library/Caches/sessio/icon-<version>.png`.
+A full cold scan of those 300 takes about 40ms, so there is no metadata cache to go stale — every refresh re-reads from disk. The state sessio keeps, all written owner-only in `~/.claude/.sessio/`: your archive list (`archived.json`), aliases (`aliases.json`), bookmarks (`pins.json`) and, if you use `sessions layout`, `layout.json`, `layout.prev.json` and the empty `layout.prev.json.lock` that saves lock. On macOS the notification icon is cached as `~/Library/Caches/sessio/icon-<version>.png`.
 
 > ⚠️ **The `.jsonl` transcript format is undocumented and internal to Claude Code.** It may change without notice. `sessio` parses defensively and degrades gracefully, but a format change on Anthropic's side can break fields until this tool is updated. This project is not affiliated with or endorsed by Anthropic.
 

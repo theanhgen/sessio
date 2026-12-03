@@ -1268,6 +1268,130 @@ fn ls_and_find_use_the_last_late_rename_without_opening_the_session() {
 }
 
 #[test]
+fn pins_outlive_the_browse_cap_and_archive_without_changing_normal_ls() {
+    let f = Fixture::new("pins-cap");
+    let alpha = f.work("alpha");
+    let before = f.json(&["show", C, "--json"]);
+    let file = Path::new(before["transcript"].as_str().unwrap());
+    let bytes = fs::read(file).unwrap();
+    let modified = fs::metadata(file).unwrap().modified().unwrap();
+    for n in 0..sessio::discover::CAP {
+        f.transcript(&format!("filler-{n}"), &alpha, 100, &[]);
+    }
+
+    f.ok(&["pin", "claude:cccc"]);
+    assert!(f.ok(&["pin", C]).contains("already pinned"));
+    f.ok(&["pin", B]);
+    assert_eq!(f.ids(&["ls", "-n", "0", "--json"]), [A]);
+    assert_eq!(f.ids(&["ls", "--pinned", "--json"]), [B, C]);
+    assert_eq!(f.ids(&["ls", "--pinned", "-n", "1", "--json"]), [B]);
+    assert_eq!(
+        f.ids(&["ls", "--pinned", "-p", "alpha", "--open", "--json"]),
+        [C]
+    );
+    let mut expected = before.clone();
+    expected["pinned"] = json!(true);
+    assert_eq!(f.json(&["show", C, "--json"]), expected);
+    assert_eq!(fs::read(file).unwrap(), bytes);
+    assert_eq!(fs::metadata(file).unwrap().modified().unwrap(), modified);
+
+    f.ok(&["archive", C]);
+    assert_eq!(f.ids(&["ls", "--pinned", "--json"]), [B]);
+    assert_eq!(f.ids(&["ls", "--pinned", "--archived", "--json"]), [C]);
+    f.ok(&["unarchive", C]);
+    assert_eq!(f.ids(&["ls", "--pinned", "--json"]), [B, C]);
+    f.ok(&["unpin", C]);
+    assert_eq!(f.ids(&["ls", "--pinned", "--json"]), [B]);
+    assert_eq!(f.json(&["show", C, "--json"])["pinned"], false);
+}
+
+#[test]
+fn pin_refs_are_local_private_and_include_explicitly_bookmarked_helpers() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let f = Fixture::new("pins-ref");
+    with_copilot(&f);
+    rollout(
+        &f,
+        "01",
+        D,
+        &[
+            json!({"type":"session_meta","payload":{"id":D,"originator":"codex_exec"}}),
+            codex_message("user", "input_text", "Read the sample"),
+        ],
+    );
+    assert_eq!(f.run(&["pin", D]).status.code(), Some(1));
+    for args in [
+        vec!["pin", A, "--host", "peer"],
+        vec!["unpin", A, "--host", "peer"],
+        vec!["ls", "--pinned", "--host", "peer"],
+        vec!["find", "docs", "--pinned"],
+    ] {
+        assert_eq!(f.run(&args).status.code(), Some(2), "{args:?}");
+    }
+    // Nothing, including an agent binary, needs to be on PATH to set a pin.
+    std::thread::scope(|s| {
+        for r in ["copilot:dddd", "codex:dddd"] {
+            let f = &f;
+            s.spawn(move || {
+                assert!(f
+                    .cmd(&["pin", r])
+                    .env("PATH", &f.root)
+                    .output()
+                    .unwrap()
+                    .status
+                    .success())
+            });
+        }
+    });
+    let path = f.root.join("claude/.sessio/pins.json");
+    assert_eq!(
+        fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let pins = f.json(&["ls", "--pinned", "--json"]);
+    assert_eq!(pins.as_array().unwrap().len(), 2);
+    let helper = f.json(&["ls", "--pinned", "--source", "codex", "--json"]);
+    assert_eq!(helper[0]["helper"], true);
+    assert_eq!(helper[0]["pinned"], true);
+    f.ok(&["unpin", "copilot:dddd"]);
+    assert_eq!(f.json(&["ls", "--pinned", "--json"]), helper);
+    fs::write(&path, "broken").unwrap();
+    assert_eq!(f.run(&["pin", B]).status.code(), Some(1));
+    assert_eq!(f.run(&["ls", "--pinned"]).status.code(), Some(1));
+    assert_eq!(fs::read_to_string(path).unwrap(), "broken");
+}
+
+#[test]
+fn a_missing_pin_never_matches_a_prefix_neighbour_and_can_be_removed() {
+    let f = Fixture::new("pins-missing");
+    let reference = format!("claude:{C}");
+    f.ok(&["pin", &reference]);
+    let row = f.json(&["show", &reference, "--json"]);
+    fs::remove_file(row["transcript"].as_str().unwrap()).unwrap();
+    let neighbour = format!("{C}-other");
+    let alpha = f.work("alpha");
+    f.transcript(
+        &neighbour,
+        &alpha,
+        0,
+        &[user("Another session", &alpha, "2026-01-01T10:00:00Z")],
+    );
+    assert!(f.ok(&["pin", &reference]).contains("already pinned"));
+    let output = f.run(&["ls", "--pinned", "--json"]);
+    assert!(output.status.success());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&output.stdout).unwrap(),
+        json!([])
+    );
+    assert!(stderr(&output).contains(&format!("unavailable: {reference}")));
+    f.ok(&["pin", &neighbour]);
+    f.ok(&["unpin", &reference]);
+    assert_eq!(f.ids(&["ls", "--pinned", "--json"]), [neighbour]);
+    assert!(f.run(&["ls", "--pinned", "--json"]).stderr.is_empty());
+}
+
+#[test]
 fn aliases_survive_native_renames_without_touching_transcripts_or_changing_refs() {
     let f = Fixture::new("alias-rename");
     let before = f.json(&["show", A, "--json"]);
@@ -1499,6 +1623,7 @@ fn a_pulled_ref_resolves_only_in_the_named_copy() {
     let _decoy = Decoy::start(&f, A, "busy");
     let reference = format!("claude:{A}");
     f.ok(&["name", &reference, "Local notebook"]);
+    f.ok(&["pin", &reference]);
     assert_eq!(
         f.run(&["name", &reference, "--clear", "--host", "sample-peer"])
             .status
@@ -1506,6 +1631,7 @@ fn a_pulled_ref_resolves_only_in_the_named_copy() {
         Some(2)
     );
     let copy = f.json(&["show", &reference, "--host", "sample-peer", "--json"]);
+    assert_eq!(copy["pinned"], false);
     assert_eq!(copy.get("alias"), Some(&Value::Null));
     assert_eq!(copy["ref"], reference);
     assert_eq!(copy["host"], "sample-peer");

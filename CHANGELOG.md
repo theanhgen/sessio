@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `sessions pin <ref>` bookmarks a local session without starting it. `ls --pinned` and the
+  dashboard's `★ pinned` collection find it past the newest 300 sessions. Archive hides a
+  bookmark; only `unpin` removes it. Session JSON rows add `pinned`.
 - `sessions ls --repo` lists sessions across the current local Git repo's worktrees, including
   their subfolders, without mixing in separate clones. JSON rows add `git_common_dir` and
   `worktree_root` alongside the recorded `cwd`. Pulled copies are not probed.

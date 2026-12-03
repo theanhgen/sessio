@@ -401,7 +401,7 @@ The demo needs JavaScript. Everything else on this page does not.</noscript></pr
         <h3><span class="i" aria-hidden="true">1</span>Find the session</h3>
         <p>Projects run down the left with how many sessions each has (last 24h, all); the sessions in one are tabs across the top.</p>
         <ul>
-          <li><b>Type to filter</b> the newest 300 by alias, native title, project, first prompt, branch, working directory or source. An exact id or qualified ref ranks first, then an exact alias. Fuzzy matches appear only when nothing matches literally. A <code>/rename</code> near the end of a Claude transcript is searchable before you open its preview.</li>
+          <li><b>Type to filter</b> the newest 300 sessions plus your pins by alias, native title, project, first prompt, branch, working directory or source. An exact id or qualified ref ranks first, then an exact alias. Fuzzy matches appear only when nothing matches literally. A <code>/rename</code> near the end of a Claude transcript is searchable before you open its preview.</li>
           <li><b><kbd>^f</kbd> searches the text</b> of every transcript on disk, older ones included (needs ripgrep).</li>
           <li><b>⏸ open</b> collects unfinished work; <b>◆ waiting</b> appears while a running session is stopped on a question or permission prompt.</li>
           <li><b><kbd>^a</kbd> archives</b> what you are done with; a session you work in again comes back on its own.</li>
@@ -449,6 +449,8 @@ The demo needs JavaScript. Everything else on this page does not.</noscript></pr
 <span class="p">$ </span>sessions resume 1b6324f5 --print
 <span class="p">$ </span>sessions reply claude:1b6324f5 "Which tests passed?" --json
 <span class="p">$ </span>sessions name claude:1b6324f5 "Login fix"
+<span class="p">$ </span>sessions pin claude:1b6324f5
+<span class="p">$ </span>sessions ls --pinned           <span class="c"># bookmarks, at any age</span>
 <span class="p">$ </span>sessions archive 1b6324f5
 <span class="p">$ </span>sessions kill 1b6324f5         <span class="c"># idle over 48h only</span>
 <span class="p">$ </span>sessions layout save           <span class="c"># Ghostty windows + sessions</span>
@@ -457,6 +459,7 @@ The demo needs JavaScript. Everything else on this page does not.</noscript></pr
         <ul class="plain">
           <li><b>Session refs</b> look like <code>claude:&lt;id&gt;</code>, <code>copilot:&lt;id&gt;</code> or <code>codex:&lt;id&gt;</code>. A unique prefix still works. Copy the abbreviation from <code>ls</code> or the full <code>ref</code> from JSON; for a pulled copy, pass its <code>--host</code> too.</li>
           <li><b>Private aliases.</b> <code>name</code> labels a local session without editing its transcript. Search by either name; JSON keeps the native <code>title</code> and adds <code>alias</code>. Use <code>sessions name &lt;ref&gt; --clear</code> to remove the label.</li>
+          <li><b>Bookmarks.</b> Use <code>↑↓</code> to reach <b>★ pinned</b>, or run <code>ls --pinned</code>. Both include pinned helpers and sessions older than the newest 300. Archiving hides a bookmark; <code>sessions unpin &lt;ref&gt;</code> removes it. A pin never starts an agent or edits its transcript.</li>
           <li><b>Filters</b> for <code>ls</code> and <code>find</code>: <code>--project</code>, <code>--here</code>, <code>--open</code>, <code>--running</code>, <code>--waiting</code>, <code>--archived</code>, <code>--limit</code>. Use <code>--source claude</code>, <code>copilot</code> or <code>codex</code> to select one agent, including for <code>find --text</code>.</li>
           <li>Add <code>--helpers</code> to include companion and exec runs alongside ordinary sessions. <code>--source codex</code>, an exact id/ref, or <code>find --text</code> also includes matching helpers. Their JSON rows add <code>"helper": true</code>.</li>
           <li><code>ls --repo</code> includes the main checkout and linked worktrees, not separate clones with the same name. JSON adds <code>git_common_dir</code> and <code>worktree_root</code> without changing the recorded folder. Local only; use instead of <code>--here</code> or <code>-p</code>.</li>
@@ -482,9 +485,9 @@ The demo needs JavaScript. Everything else on this page does not.</noscript></pr
     <table>
       <thead><tr><th scope="col">Key</th><th scope="col">Action</th></tr></thead>
       <tbody>
-      <tr><td class="k"><kbd>↑</kbd> <kbd>↓</kbd></td><td>Switch project or collection, including ⚙ helpers</td></tr>
+      <tr><td class="k"><kbd>↑</kbd> <kbd>↓</kbd></td><td>Switch project or collection, including ★ pinned and ⚙ helpers</td></tr>
       <tr><td class="k"><kbd>←</kbd> <kbd>→</kbd></td><td>Move between session tabs (<kbd>→</kbd> reveals more)</td></tr>
-      <tr><td class="k">type</td><td>Filter the selected tab by alias, title, project, first prompt, branch, cwd, source or exact ref — literal first, fuzzy if none, among the newest 300</td></tr>
+      <tr><td class="k">type</td><td>Filter the selected tab by alias, title, project, first prompt, branch, cwd, source or exact ref — literal first, fuzzy if none, among the newest 300 plus pins</td></tr>
       <tr><td class="k"><kbd>^w</kbd> <kbd>⌥⌫</kbd></td><td>Delete the last word of the query</td></tr>
       <tr><td class="k"><kbd>^u</kbd> <kbd>⌘⌫</kbd></td><td>Clear the whole query</td></tr>
       <tr><td class="k"><kbd>^f</kbd></td><td>Search the text of every transcript on disk for the query (needs ripgrep); <kbd>esc</kbd> goes back to filtering</td></tr>

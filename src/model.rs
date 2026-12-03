@@ -8,7 +8,7 @@ use std::sync::{Mutex, OnceLock};
 use crate::discover::{self, Row, Source, CAP};
 use crate::parse::{self, Detail, OpenReason};
 use crate::safety::sanitize;
-use crate::store::{self, Aliases, Archive};
+use crate::store::{self, Aliases, Archive, Pins};
 
 pub const OPEN_TAB: &str = "⏸ open";
 /// Running sessions parked on a question or permission prompt. Present only while one is.
@@ -17,6 +17,7 @@ pub const WAITING_TAB: &str = "◆ waiting";
 /// as two, so without it every column after the label lands one cell off.
 pub const ARCHIVED_TAB: &str = "🗄\u{fe0f} archived";
 pub const HELPERS_TAB: &str = "⚙ helpers";
+pub const PINNED_TAB: &str = "★ pinned";
 pub const ALL_TAB: &str = "⌂ everything";
 
 /// "Claude asked / proposed next" is a weak signal — most replies offer a next step — so it
@@ -63,6 +64,7 @@ pub struct Item {
     /// Native title or prompt fallback, never replaced by a sessio alias.
     pub name: String,
     pub alias: Option<String>,
+    pub pinned: bool,
     pub project: String,
     pub hay: String,
 
@@ -148,15 +150,38 @@ pub fn read_detail(source: Source, file: &Path) -> Detail {
 
 pub fn load(extra: &[PathBuf]) -> Vec<Item> {
     let rows = discover::scan_all();
-    let mut items = load_with(&rows, extra, false, &store::local_aliases());
+    let pins = pinned_files(&rows, &store::local_pins().unwrap_or_default());
+    let extra: Vec<_> = extra.iter().chain(&pins).cloned().collect();
+    let mut items = load_with(&rows, &extra, false, &store::local_aliases(), &pins);
     crate::jobs::annotate(&mut items, &rows);
     items
 }
 
 /// `load` for a caller that runs once and exits: waits for the git checks instead of reading
 /// unknown as clean, so uncommitted work counts as open on the first and only look.
-pub fn load_settled(rows: &[Row], extra: &[PathBuf], aliases: &Aliases) -> Vec<Item> {
-    load_with(rows, extra, true, aliases)
+pub fn load_settled(
+    rows: &[Row],
+    extra: &[PathBuf],
+    aliases: &Aliases,
+    pins: &HashSet<PathBuf>,
+) -> Vec<Item> {
+    load_with(rows, extra, true, aliases, pins)
+}
+
+/// Match full refs only. Discovery is newest first, so duplicate files for one native
+/// session select the same transcript as direct ref resolution.
+pub fn pinned_files(rows: &[Row], pins: &Pins) -> HashSet<PathBuf> {
+    let mut wanted: HashSet<_> = pins.iter().map(String::as_str).collect();
+    let mut files = HashSet::new();
+    for row in rows {
+        if wanted.is_empty() {
+            break;
+        }
+        if wanted.remove(row.source.qualified(&row.id).as_str()) {
+            files.insert(row.file.clone());
+        }
+    }
+    files
 }
 
 /// Claude Code sessions only — what `--dump-json` compares against the JS original, which has
@@ -167,10 +192,17 @@ pub fn load_claude(extra: &[PathBuf]) -> Vec<Item> {
         extra,
         false,
         &Aliases::new(),
+        &HashSet::new(),
     )
 }
 
-fn load_with(rows: &[Row], extra: &[PathBuf], settle: bool, aliases: &Aliases) -> Vec<Item> {
+fn load_with(
+    rows: &[Row],
+    extra: &[PathBuf],
+    settle: bool,
+    aliases: &Aliases,
+    pins: &HashSet<PathBuf>,
+) -> Vec<Item> {
     let selected = discover::select(rows, CAP, extra);
     let parsed = parse_all(&selected);
     let mut names = if selected.iter().any(|r| r.source == Source::Codex) {
@@ -208,6 +240,7 @@ fn load_with(rows: &[Row], extra: &[PathBuf], settle: bool, aliases: &Aliases) -
 
             Item {
                 background: None,
+                pinned: pins.contains(&row.file),
                 alias: aliases
                     .get(&row.source.qualified(&row.id))
                     .and_then(|label| store::alias_label(label))
@@ -320,11 +353,14 @@ pub fn decay(open: bool, reason: Option<OpenReason>, mtime: i64, now: i64) -> bo
 pub fn tabs_for(items: &[Item], archive: &Archive) -> Vec<String> {
     let mut tabs = vec![ALL_TAB.to_string()];
     let mut seen = HashSet::new();
-    let (mut open, mut helpers, mut archived) = (false, false, false);
+    let (mut open, mut pinned, mut helpers, mut archived) = (false, false, false, false);
     for it in items {
         if archive.contains(&it.key, it.legacy_archive_id()) {
             archived = true;
-        } else if it.is_helper() {
+            continue;
+        }
+        pinned |= it.pinned;
+        if it.is_helper() {
             helpers = true;
         } else {
             open |= it.open;
@@ -332,6 +368,9 @@ pub fn tabs_for(items: &[Item], archive: &Archive) -> Vec<String> {
                 tabs.push(it.project.clone());
             }
         }
+    }
+    if pinned {
+        tabs.insert(1, PINNED_TAB.to_string());
     }
     if open {
         tabs.insert(1, OPEN_TAB.to_string());
@@ -637,6 +676,7 @@ mod tests {
             title: None,
             name: "hi".into(),
             alias: None,
+            pinned: false,
             project: project.into(),
             hay: String::new(),
             detail: None,

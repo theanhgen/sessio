@@ -218,6 +218,39 @@ fn the_composer_owns_the_keyboard_on_both() {
 }
 
 #[test]
+fn arrows_browse_pins_and_archive_only_hides_them() {
+    each_size(|p| {
+        let pins = p
+            .term
+            .tabs
+            .iter()
+            .position(|tab| tab == PINNED_TAB)
+            .unwrap();
+        for _ in 0..pins {
+            p.keys(&["ArrowDown"]);
+        }
+        let i = p.term.selected().unwrap();
+        assert!(p.term.items[i].pinned);
+        assert_eq!(p.term.view(), [i]);
+        p.keys(&["^a"]);
+        assert!(p.term.items[i].pinned && p.term.archived(&p.term.items[i]));
+        assert!(!p.term.tabs.iter().any(|tab| tab == PINNED_TAB));
+        let archived = p
+            .term
+            .tabs
+            .iter()
+            .position(|tab| tab == ARCHIVED_TAB)
+            .unwrap();
+        for _ in p.term.p_idx..archived {
+            p.keys(&["ArrowDown"]);
+        }
+        assert_eq!(p.term.selected(), Some(i));
+        p.keys(&["^a"]);
+        assert!(p.term.in_tab(PINNED_TAB, &p.term.items[i], false));
+    });
+}
+
+#[test]
 fn archive_reads_the_same_both_ways() {
     each_size(|p| {
         p.keys(&["ArrowRight", "^a"]);

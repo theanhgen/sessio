@@ -27,6 +27,7 @@ Always pass `--json` and parse it. `ls` and `find` return at most 20 sessions un
 | `sessions ls -p <project> --json` | one project, by the name `ls` prints |
 | `sessions ls --open --json` | unfinished work (see `open_reason`) |
 | `sessions ls --waiting --json` | running sessions blocked on the user right now |
+| `sessions ls --pinned --json` | local bookmarks, newest first, including older sessions and pinned helpers |
 | `sessions ls --running --json` | sessions with an observed Claude process or a fresh running/blocked background job |
 | `sessions ls --helpers --json` | ordinary sessions plus Claude Code companion and non-interactive `codex exec` runs |
 | `sessions ls --source codex --json` | only Codex rows, helpers included; `claude` and `copilot` are the other valid sources |
@@ -39,8 +40,8 @@ Always pass `--json` and parse it. `ls` and `find` return at most 20 sessions un
 | `--host <host>` on `ls`, `find`, `show`, `tail`, `digest` | read that machine's pulled copy instead of this one |
 
 Filters combine: `sessions ls --here --open --json`. `--archived` lists only archived sessions.
-Metadata filters use the newest 300 sessions across all sources, except that CLI `find` also looks
-up a full id/ref beyond the cap. `ls` and metadata `find` omit helpers by default. `--helpers`,
+Metadata filters use the newest 300 sessions across all sources, except that `ls --pinned` loads
+older bookmarks and CLI `find` looks up a full id/ref beyond the cap. `ls` and metadata `find` omit helpers by default. `--helpers`,
 `--source codex`, an exact id/ref, or `find --text` includes matching helpers; archive and other
 filters still apply. To search older conversation text from just one agent, use e.g.
 `sessions find --text "parser" --source copilot --json`.
@@ -68,6 +69,7 @@ pulled paths aren't evidence of local repository membership.
   "open_reason": "uncommitted changes",
   "running": { "pid": 1272, "tty": "ttys011", "status": "busy", "waiting_for": null },
   "archived": false,
+  "pinned": false,
   "first_prompt": "Compare the samples",
   "transcript": "/home/example/.claude/projects/-work-sample/aaaa1111-0000-4000-8000-000000000001.jsonl"
 }
@@ -120,7 +122,7 @@ Another machine: `sessions pull <host>` (an ssh host name with key login; it nev
 copies its last 14 days of transcripts. Pulling again only moves what changed, so pull before
 reading. Then add `--host <host>` to `ls`, `find`, `show`, `tail` or `digest`. Every row carries `"host"`,
 `running` is always `null`, and no `open_reason` is `uncommitted changes` (this machine's git says
-nothing about the other one's). `--host` is read-only: `resume`, `reply`, `name`, `archive` and `kill`
+nothing about the other one's). `--host` is read-only: `resume`, `reply`, `name`, `pin`, `unpin`, `archive` and `kill`
 refuse it. `sessions pull --json` with no host lists the copies and when each was pulled.
 
 ## Acting: ask the user first
@@ -144,6 +146,11 @@ refuse it. `sessions pull --json` with no host lists the copies and when each wa
 - **Name:** `sessions name <ref> "label"` sets or replaces a single-line alias; `sessions name
   <ref> --clear` removes it. Pass a label starting with `-` after `--`. Only name the local ref
   the user chose. The alias lives in sessio's private store, never in the agent's transcript.
+- **Bookmark:** `sessions pin <ref>` remembers the chosen local session; `sessions unpin <ref>`
+  forgets only the bookmark. Neither starts an agent or protects its files from deletion.
+  `ls --pinned` refuses `--host`. Archive hides a pin without unpinning: add `--archived` to
+  list hidden pins. Missing transcripts are reported on stderr, not as JSON rows. Use the
+  full ref in that message to unpin; never substitute a nearby session.
 - **Archive:** `sessions archive <id>…` / `sessions unarchive <id>…` hide or restore sessions in
   sessio's own lists. Transcripts are never touched, and a session written to after it was
   archived comes back on its own.

@@ -31,7 +31,8 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use crate::discover::Source;
 use crate::md::md_lines;
 use crate::model::{
-    self, Item, ACTIVE_MS, ALL_TAB, ARCHIVED_TAB, HELPERS_TAB, OPEN_TAB, RECENT_MS, WAITING_TAB,
+    self, Item, ACTIVE_MS, ALL_TAB, ARCHIVED_TAB, HELPERS_TAB, OPEN_TAB, PINNED_TAB, RECENT_MS,
+    WAITING_TAB,
 };
 use crate::parse::{Detail, Entry, Who};
 use crate::safety::sanitize;
@@ -295,6 +296,9 @@ impl App {
     fn in_tab(&self, tab: &str, it: &Item, include_helpers: bool) -> bool {
         if self.archived(it) {
             return tab == ARCHIVED_TAB;
+        }
+        if tab == PINNED_TAB {
+            return it.pinned;
         }
         if tab == HELPERS_TAB {
             return it.is_helper();
@@ -2237,7 +2241,7 @@ fn side_panel(app: &App, w: usize, rows: usize) -> Vec<Line<'static>> {
 /// Which group a panel tab belongs to: the collections, the projects, or the archive.
 fn tab_group(tab: &str) -> u8 {
     match tab {
-        ALL_TAB | OPEN_TAB | WAITING_TAB => 0,
+        ALL_TAB | OPEN_TAB | WAITING_TAB | PINNED_TAB => 0,
         HELPERS_TAB | ARCHIVED_TAB => 2,
         _ => 1,
     }
@@ -2377,7 +2381,7 @@ fn empty_state(app: &App, state: &QueryState) -> (String, Vec<String>) {
             (
                 format!("nothing in {tab} matches \"{q}\""),
                 vec![
-                    format!("newest {cap}: alias, title, project, first prompt, branch, cwd, source or exact ref"),
+                    format!("newest {cap} + pins: alias, title, project, first prompt, branch, cwd, source or exact ref"),
                     text,
                     "^w drops a word · ^u clears the query".into(),
                 ],
@@ -3466,7 +3470,7 @@ fn help_lines(cols: usize, rows: usize) -> Vec<Line<'static>> {
         Line::from(vec![
             Span::styled(format!("{:<7}", "type"), key),
             Span::raw(format!(
-                "filter newest {}: alias/title/project/prompt/branch/cwd/source/exact ref",
+                "newest {} + pins: alias/title/project/prompt/branch/cwd/source/exact ref",
                 crate::discover::CAP
             )),
         ]),
@@ -3485,7 +3489,7 @@ fn help_lines(cols: usize, rows: usize) -> Vec<Line<'static>> {
     v.extend([
         k(
             "^a",
-            "archive / unarchive (a session you work in again comes back)",
+            "archive / unarchive; keeps ★ pinned · CLI: pin/unpin <ref>, ls --pinned",
         ),
         k(
             "^r",
@@ -4139,6 +4143,7 @@ mod tests {
             title: None,
             name: format!("session {n} in {project}"),
             alias: None,
+            pinned: false,
             project: project.into(),
             hay: format!("session {n} in {project} {project}"),
             detail: None,
@@ -6459,6 +6464,7 @@ pub mod demo {
             title: Some(f.name.into()),
             name: f.name.into(),
             alias: None,
+            pinned: false,
             project: f.project.into(),
             hay: format!("{} {} {}", f.name, f.project, f.first).to_lowercase(),
             detail: Some(Detail {
@@ -6644,7 +6650,12 @@ pub mod demo {
                 count: 5,
             },
         ];
-        let items: Vec<Item> = fixtures.iter().enumerate().map(|(n, f)| item(n, f)).collect();
+        let mut items: Vec<Item> = fixtures
+            .iter()
+            .enumerate()
+            .map(|(n, f)| item(n, f))
+            .collect();
+        items[4].pinned = true;
 
         // One session stopped on you, one busy: the `◆ waiting` tab and `◉` come from these.
         let mut live = crate::live::LiveMap::new();

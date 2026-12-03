@@ -136,6 +136,7 @@ glyphs are pairwise distinct.
 | (none) | — | dot, preview `updated 3d ago · not running` (local Claude) | older than 24 hours | — |
 | `▶` | unfinished | tab mark, preview `▶ unfinished · <reason>` | the reason (`open_reason`): `your prompt got no reply`, `recap says your move`, `Claude asked / proposed next` (only for 3 days), `uncommitted changes` (git WIP, on the folder's newest session) | attention |
 | `⏸` | open | tab `⏸ open` | the collection of unfinished sessions | dim / selection |
+| `★` | pinned | tab `★ pinned` | sessions explicitly bookmarked on this machine, including older sessions and helpers | dim / selection |
 | `🗄` | archived | tab `🗄️ archived` (with U+FE0F: terminals draw `🗄` two cells wide, and only that form measures as two), preview line | hidden locally by `^a`; comes back when written to again | dim |
 | `⌂` | everything | tab `⌂ everything` | ordinary, non-archived sessions; an exact identity or full-text hit can also reveal a helper | dim / selection |
 | `⚙` | helpers | tab `⚙ helpers` | non-archived Claude Code companion and `codex exec` runs | dim / selection |
@@ -194,7 +195,7 @@ Verified against `handle_key` and `compose_key` in `src/ui.rs`.
 
 | Key | Action |
 |---|---|
-| `↑` `↓` | previous / next project or collection, including `⚙ helpers` (in the `^g` list: previous / next issue) |
+| `↑` `↓` | previous / next project or collection, including `★ pinned` and `⚙ helpers` (in the `^g` list: previous / next issue) |
 | `←` `→` | previous / next session tab |
 | type | filter by alias, native title, project, first prompt, branch, cwd, source or exact ref (literal first, fuzzy fallback) |
 | `⌫` | delete a character of the query |
@@ -276,9 +277,9 @@ Invariants:
 - **Counts**: `24h` and `all`, right-aligned, each at least 3 wide, `·` for zero in the 24h column.
   Dropped whole when the name would get fewer than `COUNT_NAME_MIN = 12` columns.
 - **Panel groups**: a dim `╌` rule sits wherever the kind of tab changes: collections
-  (`⌂ everything`, `⏸ open`, `◆ waiting`), then projects, then `⚙ helpers` and `🗄 archived`
-  when nonempty. Helpers contribute to their own `24h` and `all` counts, not a browsing
-  project's or collection's counts. An archived helper counts only in the archive.
+  (`⌂ everything`, `⏸ open`, `◆ waiting`, `★ pinned`), then projects, then `⚙ helpers` and
+  `🗄 archived` when nonempty. Helpers contribute to their own counts and, if explicitly
+  bookmarked, to pins; they do not count in a project. An archived row counts only in the archive.
 - **Panel scrolling**: centred on the selection (rules included); the label then shows `N/total`.
 - **Session strip**: the focused tab shows its whole title up to `TAB_MAX = 44` columns, others
   their first two words, ending in `…` when words were dropped (the `copilot` tag is not one of
@@ -403,7 +404,7 @@ The query row and an empty list share one `QueryState`, so they cannot disagree.
 `🔍 <query>▏  <mode> · <found>`; the mode is dim, the count takes the role in the table. A filter
 covers the selected tab, which the panel's highlight names, so the query row does not repeat
 it; text search, which reaches past the tab, says `all sessions` (or the tab it is counting in).
-Typing and CLI `find` rank the same metadata within the current scope of the newest 300 sessions.
+Typing and CLI `find` rank the same metadata among the newest 300 sessions; the dashboard also loads older bookmarks.
 A complete native id or `source:id` ranks first (never fuzzy-match an id), then an exact alias,
 then literal matches in the title, alias, project, first prompt, branch, recorded cwd or source.
 Literal hits rank by position, then recency; only without a literal hit do subsequences count.
@@ -416,6 +417,14 @@ metadata. With `--source`, `find --text` greps only that agent's transcripts on 
 `--source codex`, an exact ref/id, and full-text hits also admit helpers, still subject to the
 other filters. CLI `find` loads an exact identity from the catalog even outside the browse cap.
 Plain list results mark `[helper]`; only helper rows have `via` and `helper: true` in JSON.
+
+`pin` and `unpin` change only the set of full local refs in `pins.json`, atomically under its
+own lock. `ls --pinned` and the `★ pinned` collection load the newest file for each exact ref
+even beyond the shared cap; never resolve a stored ref as a prefix, a title or a cwd. Both
+list newest first, with no change to default CLI scope or result limits. Archiving hides a
+pin; unarchiving or new activity reveals it again. Missing pins do not become actionable
+rows: `ls --pinned` reports the unavailable refs on stderr; `unpin` by full ref still works.
+Pinning and browsing never launch or resume an agent. Pulled copies never inherit local pins.
 
 `ls --repo` scopes the same newest-first list to the calling directory's local Git repository.
 Resolve each distinct eligible session cwd with `git rev-parse --path-format=absolute
