@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.8.0 - 2026-12-03
 
 - Inside Rex, `↵` switches to a pane in the same Rex session when its process information
   confirms the attached Claude's pid. Otherwise sessio keeps the existing second-Enter guard.
