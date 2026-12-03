@@ -359,6 +359,70 @@ fn tail_reads_primary_copilot_and_codex_events_not_echoes_or_tool_payloads() {
 }
 
 #[test]
+fn tail_counts_five_consecutive_tool_calls_as_one_entry_for_every_source() {
+    let f = Fixture::new("tail-tool-runs");
+    let dir = f.work("alpha");
+    let at = "2026-01-03T08:00:00Z";
+    let earliest = "2026-01-03T09:00:01+01:00";
+    let mut claude = vec![user("check", &dir, at)];
+    let mut copilot = vec![cp_event("user.message", json!({"content":"check"}), at)];
+    let mut codex = vec![codex_message("user", "input_text", "check")];
+    for (name, time) in [
+        ("bash", "2026-01-03T08:00:02Z"),
+        ("bash", earliest),
+        ("bash", "2026-01-03T08:00:03Z"),
+        ("rg", "2026-01-03T08:00:04Z"),
+        ("read_bash", "2026-01-03T08:00:05Z"),
+    ] {
+        claude.push(json!({"type":"assistant","timestamp":time,
+            "message":{"content":[{"type":"tool_use","name":name}]}}));
+        copilot.push(cp_event(
+            "tool.execution_start",
+            json!({"toolName":name}),
+            time,
+        ));
+        codex.push(json!({"type":"response_item","timestamp":time,
+            "payload":{"type":"function_call","name":name}}));
+    }
+    let end = "2026-01-03T08:01:00Z";
+    claude.push(assistant("done", end));
+    copilot.push(cp_event(
+        "assistant.message",
+        json!({"content":"done"}),
+        end,
+    ));
+    codex.push(codex_message("assistant", "output_text", "done"));
+    f.transcript(D, &dir, 0, &claude);
+    f.copilot(D, "", 0, &copilot);
+    rollout(&f, "03", D, &codex);
+    for source in ["claude", "copilot", "codex"] {
+        let tail = f.json(&["tail", &format!("{source}:{D}"), "-n", "3", "--json"]);
+        assert_eq!(tail["truncated"], false, "{source}");
+        let entries = tail["entries"].as_array().unwrap();
+        assert_eq!(entries.len(), 3);
+        assert_eq!(entries[0]["text"], "check");
+        assert_eq!(
+            entries[1],
+            json!({"kind":"tool","text":"bash ×3 · rg · read_bash","at":earliest})
+        );
+        assert_eq!(entries[2]["text"], "done");
+    }
+
+    // A new run can end at EOF, and a single Claude record can hold several calls.
+    claude.push(json!({"type":"assistant","message":{"content":[
+        {"type":"tool_use","name":"rg"},{"type":"tool_use","name":"bash"},
+        {"type":"tool_use","name":"bash"},{"type":"tool_use","name":"rg"}
+    ]}}));
+    f.transcript(D, &dir, 0, &claude);
+    let tail = f.json(&["tail", "claude:dddd", "-n", "1", "--json"]);
+    assert_eq!(tail["truncated"], true);
+    assert_eq!(
+        tail["entries"],
+        json!([{"kind":"tool","text":"rg · bash ×2 · rg","at":null}])
+    );
+}
+
+#[test]
 fn codex_rollouts_list_once_and_show_visible_messages_and_latest_usage() {
     let f = Fixture::new("codex-read");
     let old = rollout(

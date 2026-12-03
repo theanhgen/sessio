@@ -51,6 +51,7 @@ USAGE:
   sessions show <ref> [--json]      recap, first and last prompt, and the last reply
   sessions tail <ref> [-n N] [--json]
                                     last {DEFAULT_LIMIT} conversation entries, oldest first;
+                                    consecutive tool calls count as one entry;
                                     -n 0: all in the final 256 KiB (not a live screen)
   sessions digest [--since 1d]      what happened: per project, each session's recap,
                                     your prompts and the files it changed (30m, 12h,

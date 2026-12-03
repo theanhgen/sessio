@@ -335,7 +335,9 @@ The CLI and `^t` share the final 256 KiB window. Read one preceding byte to reco
 boundary; skip a cut JSON line rather than looking further back. Keep the newest visible entries
 in file order (20 by default for the CLI). A byte or entry cutoff sets `truncated`, even if no
 complete entries fit. Use the event's timestamp, or `null`, never the file time. Show human
-prompts, assistant text and tool names, not arguments, results or reasoning. `^t` still refreshes
+prompts, assistant text and tool names, not arguments, results or reasoning. Group consecutive
+tool calls before applying the entry limit, with the earliest known event time. Keep call order:
+`bash ×3 · rg · bash` counts as one entry; a prompt or reply starts a new group. `^t` still refreshes
 only for a running Claude; the CLI neither follows nor attaches.
 
 ## Codex storage

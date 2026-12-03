@@ -427,7 +427,7 @@ fn scenes() -> Vec<(&'static str, Scene)> {
                     Entry {
                         who: Who::Tool,
                         at: None,
-                        text: "Read, Edit, Bash".into(),
+                        text: "Read ×2 · Edit · Bash".into(),
                     },
                     Entry {
                         who: Who::Assistant,

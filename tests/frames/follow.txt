@@ -8,7 +8,7 @@
  api       │        you  go ahead with the write-behind part
  cli-tool  │     claude  Starting on the queue and its
  docs      │             flush.
- ╌╌╌╌╌╌╌╌  │       tool  Read, Edit, Bash
+ ╌╌╌╌╌╌╌╌  │       tool  Read ×2 · Edit · Bash
  🗄️ archi… │     claude  The queue is in; the flush on
            │             shutdown is next.
            │
@@ -26,7 +26,7 @@
  web-app   │    read-only tail · refreshes every 2s · ^t or any move stops foll…
  api       │        you  go ahead with the write-behind part
  cli-tool  │     claude  Starting on the queue and its flush.
- docs      │       tool  Read, Edit, Bash
+ docs      │       tool  Read ×2 · Edit · Bash
  ╌╌╌╌╌╌╌╌  │     claude  The queue is in; the flush on shutdown is next.
  🗄️ archi… │
            │
@@ -51,7 +51,7 @@
  web-app       2   2  │    read-only tail · refreshes every 2s · ^t or any move stops following
  api           2   2  │        you  go ahead with the write-behind part
  cli-tool      2   2  │     claude  Starting on the queue and its flush.
- docs          ·   1  │       tool  Read, Edit, Bash
+ docs          ·   1  │       tool  Read ×2 · Edit · Bash
  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │     claude  The queue is in; the flush on shutdown is next.
  🗄️ archived   ·   1  │
                       │
@@ -78,7 +78,7 @@
  web-app        2   2  │    read-only tail · refreshes every 2s · ^t or any move stops following
  api            2   2  │        you  go ahead with the write-behind part
  cli-tool       2   2  │     claude  Starting on the queue and its flush.
- docs           ·   1  │       tool  Read, Edit, Bash
+ docs           ·   1  │       tool  Read ×2 · Edit · Bash
  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │     claude  The queue is in; the flush on shutdown is next.
  🗄️ archived    ·   1  │
                        │
@@ -117,7 +117,7 @@
  ◆ waiting │ ─────────────────────────────────────
  ╌╌╌╌╌╌╌╌  │ refactor the cache layer
  web-app   │    read-only tail · refreshes every…
- api       │       tool  Read, Edit, Bash
+ api       │       tool  Read ×2 · Edit · Bash
  cli-tool  │     claude  The queue is in; the
  docs      │             flush on shutdown is
  ╌╌╌╌╌╌╌╌  │             next.

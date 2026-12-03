@@ -324,8 +324,7 @@ pub const FOLLOW_WINDOW: u64 = 256 * 1024;
 pub enum Who {
     You,
     Assistant,
-    /// The names of the tools one assistant turn called, joined — not their input or output,
-    /// which is where the megabytes are.
+    /// Consecutive tool calls, by name only.
     Tool,
 }
 
@@ -341,6 +340,53 @@ pub struct Entry {
 pub struct ConversationTail {
     pub truncated: bool,
     pub entries: Vec<Entry>,
+}
+
+#[derive(Default)]
+struct ToolRun {
+    names: Vec<(String, usize)>,
+    earliest: Option<(chrono::DateTime<chrono::FixedOffset>, String)>,
+}
+
+impl ToolRun {
+    fn add(&mut self, name: String, at: Option<(chrono::DateTime<chrono::FixedOffset>, &str)>) {
+        if let Some((time, raw)) = at {
+            if self
+                .earliest
+                .as_ref()
+                .is_none_or(|(first, _)| time < *first)
+            {
+                self.earliest = Some((time, raw.into()));
+            }
+        }
+        match self.names.last_mut() {
+            Some((last, count)) if *last == name => *count += 1,
+            _ => self.names.push((name, 1)),
+        }
+    }
+
+    fn take(&mut self) -> Option<Entry> {
+        if self.names.is_empty() {
+            return None;
+        }
+        let text = self
+            .names
+            .drain(..)
+            .map(|(name, count)| {
+                if count == 1 {
+                    name
+                } else {
+                    format!("{name} ×{count}")
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" · ");
+        Some(Entry {
+            who: Who::Tool,
+            at: self.earliest.take().map(|(_, raw)| raw),
+            text,
+        })
+    }
 }
 
 /// Read a finite snapshot, even if a writer appends during the read. The extra look-behind
@@ -369,26 +415,39 @@ pub fn conversation_tail(
 
     let mut entries = VecDeque::new();
     let mut truncated = start > 0;
+    let mut keep = |entry| {
+        if entries.len() == max_entries {
+            truncated = true;
+            if max_entries == 0 {
+                return;
+            }
+            entries.pop_front();
+        }
+        entries.push_back(entry);
+    };
+    let mut tools = ToolRun::default();
     for line in body.split(|b| *b == b'\n') {
         let Ok(o) = serde_json::from_slice::<Value>(line) else {
             continue;
         };
-        let at = str_field(&o, "timestamp").filter(|s| {
-            s.len() <= 64
-                && !s.chars().any(char::is_control)
-                && chrono::DateTime::parse_from_rfc3339(s).is_ok()
-        });
+        let at = str_field(&o, "timestamp")
+            .filter(|s| s.len() <= 64 && !s.chars().any(char::is_control))
+            .and_then(|s| {
+                chrono::DateTime::parse_from_rfc3339(s)
+                    .ok()
+                    .map(|time| (time, s))
+            });
         let mut push = |who, text: String| {
-            if entries.len() == max_entries {
-                truncated = true;
-                if max_entries == 0 {
-                    return;
-                }
-                entries.pop_front();
+            if who == Who::Tool {
+                tools.add(text, at);
+                return;
             }
-            entries.push_back(Entry {
+            if let Some(run) = tools.take() {
+                keep(run);
+            }
+            keep(Entry {
                 who,
-                at: at.map(str::to_owned),
+                at: at.map(|(_, raw)| raw.into()),
                 text,
             });
         };
@@ -405,6 +464,9 @@ pub fn conversation_tail(
                 }
             }
         }
+    }
+    if let Some(run) = tools.take() {
+        keep(run);
     }
     Ok(ConversationTail {
         truncated,
@@ -432,15 +494,24 @@ fn claude_entries(o: &Value, mut push: impl FnMut(Who, String)) {
                 return;
             };
             for group in blocks.chunk_by(|a, b| a["type"] == b["type"]) {
-                let (who, key, sep) = match str_field(&group[0], "type") {
-                    Some("text") => (Who::Assistant, "text", "\n\n"),
-                    Some("tool_use") => (Who::Tool, "name", " · "),
-                    _ => continue,
-                };
-                let parts: Vec<_> = group.iter().filter_map(|b| str_field(b, key)).collect();
-                let text = sanitize(&parts.join(sep));
-                if !js_trim(&text).is_empty() {
-                    push(who, js_trim(&text).into());
+                match str_field(&group[0], "type") {
+                    Some("text") => {
+                        let parts: Vec<_> =
+                            group.iter().filter_map(|b| str_field(b, "text")).collect();
+                        let text = sanitize(&parts.join("\n\n"));
+                        if !js_trim(&text).is_empty() {
+                            push(Who::Assistant, js_trim(&text).into());
+                        }
+                    }
+                    Some("tool_use") => {
+                        for name in group.iter().filter_map(|b| str_field(b, "name")) {
+                            let name = sanitize(name);
+                            if !js_trim(&name).is_empty() {
+                                push(Who::Tool, js_trim(&name).into());
+                            }
+                        }
+                    }
+                    _ => {}
                 }
             }
         }

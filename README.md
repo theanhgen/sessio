@@ -183,8 +183,9 @@ sessions digest --host lansium     # what happened over there; `sessions --host 
   `sessions show claude:aaaa1111 --host sample-peer`. This reads the copy, not the local session.
 - **`tail`** reads a transcript once, whether the session is saved, running or a pulled copy.
   It shows who spoke and when: your prompts, assistant text and tool names, not tool arguments
-  or results. `-n` / `--limit` defaults to 20; `-n 0` shows everything that fits in the final
-  256 KiB. `--json` returns `entries` (`kind`, `at`, `text`) in transcript order; `at` is `null`
+  or results. Consecutive calls count as one entry (`bash ×3 · rg · read_bash`), with the
+  earliest recorded time of the group. `-n` / `--limit` defaults to 20; `-n 0` shows everything
+  that fits in the final 256 KiB. `--json` returns `entries` (`kind`, `at`, `text`) in transcript order; `at` is `null`
   if the event has no usable timestamp. `truncated` means the byte or entry limit left earlier
   material out. This is not a terminal screen: a waiting dialog need not be in the transcript.
 - **Filters** for `ls` and `find`: `-p`/`--project <name>`, `--here`, `--open`, `--running`,
