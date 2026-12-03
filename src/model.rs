@@ -8,7 +8,7 @@ use std::sync::{Mutex, OnceLock};
 use crate::discover::{self, Row, Source, CAP};
 use crate::parse::{self, Detail, OpenReason};
 use crate::safety::sanitize;
-use crate::store::Archive;
+use crate::store::{self, Aliases, Archive};
 
 pub const OPEN_TAB: &str = "⏸ open";
 /// Running sessions parked on a question or permission prompt. Present only while one is.
@@ -58,7 +58,9 @@ pub struct Item {
     pub recap_ts: Option<String>,
 
     pub title: Option<String>,
+    /// Native title or prompt fallback, never replaced by a sessio alias.
     pub name: String,
+    pub alias: Option<String>,
     pub project: String,
     pub hay: String,
 
@@ -90,9 +92,22 @@ impl Item {
     pub fn prompt_count(&self) -> Option<usize> {
         self.detail.as_ref().map(|d| d.count)
     }
-    /// Current detail can override the title from the bounded list reads.
     pub fn display_name(&self) -> &str {
-        &self.name
+        self.alias.as_deref().unwrap_or(&self.name)
+    }
+
+    pub(crate) fn rebuild_hay(&mut self) {
+        self.hay = format!(
+            "{} {} {}",
+            self.project,
+            self.name,
+            self.first.as_deref().unwrap_or("")
+        )
+        .to_lowercase();
+        if let Some(alias) = &self.alias {
+            self.hay.push(' ');
+            self.hay.push_str(&alias.to_lowercase());
+        }
     }
 }
 
@@ -106,22 +121,27 @@ pub fn read_detail(source: Source, file: &Path) -> Detail {
 }
 
 pub fn load(extra: &[PathBuf]) -> Vec<Item> {
-    load_with(&discover::scan_all(), extra, false)
+    load_with(&discover::scan_all(), extra, false, &store::local_aliases())
 }
 
 /// `load` for a caller that runs once and exits: waits for the git checks instead of reading
 /// unknown as clean, so uncommitted work counts as open on the first and only look.
-pub fn load_settled(rows: &[Row], extra: &[PathBuf]) -> Vec<Item> {
-    load_with(rows, extra, true)
+pub fn load_settled(rows: &[Row], extra: &[PathBuf], aliases: &Aliases) -> Vec<Item> {
+    load_with(rows, extra, true, aliases)
 }
 
 /// Claude Code sessions only — what `--dump-json` compares against the JS original, which has
 /// never heard of Copilot.
 pub fn load_claude(extra: &[PathBuf]) -> Vec<Item> {
-    load_with(&discover::scan(&discover::projects_root()), extra, false)
+    load_with(
+        &discover::scan(&discover::projects_root()),
+        extra,
+        false,
+        &Aliases::new(),
+    )
 }
 
-fn load_with(rows: &[Row], extra: &[PathBuf], settle: bool) -> Vec<Item> {
+fn load_with(rows: &[Row], extra: &[PathBuf], settle: bool, aliases: &Aliases) -> Vec<Item> {
     let selected = discover::select(rows, CAP, extra);
     let parsed = parse_all(&selected);
     let mut names = if selected.iter().any(|r| r.source == Source::Codex) {
@@ -158,6 +178,10 @@ fn load_with(rows: &[Row], extra: &[PathBuf], settle: bool) -> Vec<Item> {
             let open_reason = if open { reason } else { None };
 
             Item {
+                alias: aliases
+                    .get(&row.source.qualified(&row.id))
+                    .and_then(|label| store::alias_label(label))
+                    .map(str::to_owned),
                 id: row.id,
                 key: row.key,
                 file: row.file,
@@ -245,13 +269,7 @@ fn load_with(rows: &[Row], extra: &[PathBuf], settle: bool) -> Vec<Item> {
                 .unwrap_or_else(|| discover::decode_dir_label(&it.dir))
                 .as_str(),
         );
-        it.hay = format!(
-            "{} {} {}",
-            it.project,
-            it.name,
-            it.first.as_deref().unwrap_or("")
-        )
-        .to_lowercase();
+        it.rebuild_hay();
     }
     items
 }
@@ -579,6 +597,7 @@ mod tests {
             recap_ts: None,
             title: None,
             name: "hi".into(),
+            alias: None,
             project: project.into(),
             hay: String::new(),
             detail: None,

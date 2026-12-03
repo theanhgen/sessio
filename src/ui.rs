@@ -135,7 +135,7 @@ enum QueryState {
     NoSessions,
     /// Browsing a tab with no query.
     Browse,
-    /// Filtering the tab by title, project and first prompt.
+    /// Filtering the tab by title, alias, project and first prompt.
     Filter { n: usize, fuzzy: bool },
     /// `^f` is running.
     Searching,
@@ -689,7 +689,7 @@ impl App {
         self.follow = Some(Follow {
             key: it.key.clone(),
             id: it.id.clone(),
-            name: it.name.clone(),
+            name: it.display_name().to_owned(),
             file: it.file.clone(),
             entries: None,
             ended: false,
@@ -833,7 +833,12 @@ fn apply_detail(it: &mut Item, d: Detail) {
         let t = d.custom.clone().or_else(|| d.ai.clone());
         if let Some(t) = t {
             it.title = Some(t.clone());
-            it.name = t;
+            if it.name != t {
+                // Keep the list matches (and their rank) while someone is reading a result.
+                it.hay.push(' ');
+                it.hay.push_str(&t.to_lowercase());
+                it.name = t;
+            }
         }
     }
     it.detail = Some(d);
@@ -1635,7 +1640,7 @@ fn resume_selected(
         app.items[i].source,
     );
     let key = if new_window { "^o" } else { "↵" };
-    let who = target(&name);
+    let who = target(app.items[i].display_name());
 
     // Only Ghostty can be asked for a window. Say so rather than quietly doing something else.
     if new_window && !resume::in_ghostty() {
@@ -1659,7 +1664,7 @@ fn resume_selected(
         } else if focus_enabled() && resume::focus_window_titled(&name) {
             // Title matching raises a Ghostty window whose title matches, which is not always
             // the one in front (README): say what was done, not that you are there.
-            app.say(Tone::Success, format!("↗ raised a Ghostty window titled {who} — already running ({at})"));
+            app.say(Tone::Success, format!("↗ raised a Ghostty window for {who} by its native title — already running ({at})"));
         } else {
             app.confirm = Some((reference, new_window));
             app.say(Tone::Warning, running_warning(&who, &at, key));
@@ -2280,7 +2285,7 @@ fn empty_state(app: &App, state: &QueryState) -> (String, Vec<String>) {
             (
                 format!("nothing in {tab} matches \"{q}\""),
                 vec![
-                    format!("filtering looks at titles, projects and first prompts of the newest {cap}"),
+                    format!("filtering checks titles, aliases, projects and first prompts of the newest {cap}"),
                     text,
                     "^w drops a word · ^u clears the query".into(),
                 ],
@@ -2613,6 +2618,18 @@ fn preview(
 
     let fact = |s: Span<'static>| Line::from(vec![Span::raw(" ".repeat(STATE_INDENT)), s]);
     let mut parts: Vec<Part> = Vec::new();
+
+    if it.alias.is_some() {
+        let native = sanitize(&it.name)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        parts.push(Part {
+            id: "native title",
+            shed: Some(5),
+            lines: vec![fact(Span::styled(format!("title: {native}"), dim()))],
+        });
+    }
 
     // A reply you sent here: on its way until it lands, or failed with your text kept. Right under
     // the state, and never shed, so it is there whenever you come back to this session.
@@ -3325,11 +3342,14 @@ fn help_lines(cols: usize, rows: usize) -> Vec<Line<'static>> {
             Span::styled("sessio", Style::default().add_modifier(Modifier::BOLD)),
             Span::styled(" — keys and marks · any key closes", dim()),
         ]),
-        k("↑ ↓", "switch project · ← → move session selection (→ reveals more)"),
+        k(
+            "↑ ↓",
+            "project · ← → session · CLI: sessions name <ref> \"label\" or --clear",
+        ),
         Line::from(vec![
             Span::styled(format!("{:<7}", "type"), key),
             Span::raw(format!(
-                "filter the newest {} by name/project/prompt · ^w ⌥⌫ word · ^u ⌘⌫ all",
+                "filter newest {} by alias/title/project/prompt · ^w ⌥⌫ word · ^u ⌘⌫ all",
                 crate::discover::CAP
             )),
         ]),
@@ -3961,6 +3981,7 @@ mod tests {
             recap_ts: None,
             title: None,
             name: format!("session {n} in {project}"),
+            alias: None,
             project: project.into(),
             hay: format!("session {n} in {project} {project}"),
             detail: None,
@@ -5656,6 +5677,28 @@ mod tests {
     }
 
     #[test]
+    fn a_full_read_refines_the_native_title_not_the_alias_or_its_filter_match() {
+        let mut app = reading("Cached reply");
+        let it = &mut app.items[0];
+        it.alias = Some("Release review".into());
+        it.rebuild_hay();
+        let listed = it.name.clone();
+        apply_detail(
+            it,
+            Detail {
+                custom: Some("Final index".into()),
+                ..Default::default()
+            },
+        );
+        assert_eq!(it.display_name(), "Release review");
+        assert_eq!(it.name, "Final index");
+        for q in [listed.as_str(), "release review", "final index"] {
+            app.q = q.into();
+            assert_eq!(app.view(), [0]);
+        }
+    }
+
+    #[test]
     fn narrow_previews_lead_with_their_labels_and_wide_ones_line_them_up() {
         let mut app = reading(&numbered(5));
         assert_eq!(labels_for(body_width(&app, 80)), Labels::Inline, "80 columns is narrow");
@@ -6137,6 +6180,7 @@ pub mod demo {
             recap_ts: None,
             title: Some(f.name.into()),
             name: f.name.into(),
+            alias: None,
             project: f.project.into(),
             hay: format!("{} {} {}", f.name, f.project, f.first).to_lowercase(),
             detail: Some(Detail {

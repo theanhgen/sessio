@@ -1,9 +1,9 @@
 //! sessio-local state under `<claude-home>/.sessio`. Port of the archive + cache persistence
 //! helpers at bin/sessio.mjs:18-43.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
-use std::io::Write;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 /// `<claude-home>/.sessio`, honouring `CLAUDE_CONFIG_DIR` the same way `projects_root` does.
@@ -14,6 +14,65 @@ pub fn state_dir() -> PathBuf {
 
 pub fn archive_file() -> PathBuf {
     state_dir().join("archived.json")
+}
+
+/// Local aliases use the full source-qualified ref, never a path, prefix or title.
+pub type Aliases = BTreeMap<String, String>;
+
+pub fn alias_label(label: &str) -> Option<&str> {
+    let trimmed = crate::safety::js_trim(label);
+    (!trimmed.is_empty()
+        && !label
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')))
+    .then_some(trimmed)
+}
+
+fn read_aliases(file: &Path) -> io::Result<Aliases> {
+    match fs::read(file) {
+        Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Aliases::new()),
+        Err(e) => Err(e),
+    }
+}
+
+pub fn local_aliases() -> Aliases {
+    if crate::discover::host().is_some() {
+        return Aliases::new();
+    }
+    read_aliases(&state_dir().join("aliases.json")).unwrap_or_default()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn set_alias(reference: &str, label: Option<&str>) -> io::Result<()> {
+    let dir = state_dir();
+    if crate::discover::host().is_some() {
+        return Err(io::Error::other("pulled sessions are read-only"));
+    }
+    fs::create_dir_all(&dir)?;
+    set_dir_private(&dir);
+    // Lock a stable inode across the read and rename, not the JSON file being replaced.
+    let mut opts = fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+    let lock = opts.open(dir.join("aliases.lock"))?;
+    lock.lock()?;
+    let file = dir.join("aliases.json");
+    let mut aliases = read_aliases(&file)?;
+    if aliases.get(reference).map(String::as_str) != label {
+        match label {
+            Some(label) => aliases.insert(reference.to_owned(), label.to_owned()),
+            None => aliases.remove(reference),
+        };
+        if !save_private_json(&file, &aliases) {
+            return Err(io::Error::other(format!(
+                "could not write {}",
+                file.display()
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// Write owner-only JSON atomically: temp file in the same directory, then rename.

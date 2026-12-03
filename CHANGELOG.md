@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `sessions name <ref> "label"` sets a private alias; `sessions name <ref> --clear` removes it.
+  The dashboard and `find` match both the alias and the native title. JSON session rows add
+  `alias` without changing `title`, and the agent's own files stay untouched.
 - `sessions reply --json <ref> "<message>"` returns the full session ref and the answer from
   one Claude turn. If Claude started but the answer was lost, the outcome is `unknown`: inspect
   `sessions tail <ref>` before considering another send. sessio never retries the turn for you.

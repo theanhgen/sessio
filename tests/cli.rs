@@ -758,6 +758,110 @@ fn ls_and_find_use_the_last_late_rename_without_opening_the_session() {
 }
 
 #[test]
+fn aliases_survive_native_renames_without_touching_transcripts_or_changing_refs() {
+    let f = Fixture::new("alias-rename");
+    let before = f.json(&["show", A, "--json"]);
+    let file = Path::new(before["transcript"].as_str().unwrap());
+    let bytes = fs::read(file).unwrap();
+    let modified = fs::metadata(file).unwrap().modified().unwrap();
+    let label = "Revisión 日本語";
+    f.ok(&["name", "claude:aaaa1", label]);
+    let mut expected = before.clone();
+    expected["alias"] = json!(label);
+    assert_eq!(f.json(&["show", A, "--json"]), expected);
+    assert!(f.ok(&["ls"]).lines().any(|line| line.ends_with(label)));
+    assert!(f
+        .ok(&["show", A])
+        .starts_with(&format!("{label}\n  title     Refactor the parser\n")));
+    assert_eq!(f.ids(&["find", "revisión 日本語", "--json"]), [A]);
+    assert_eq!(f.ids(&["find", "Refactor the parser", "--json"]), [A]);
+    assert_eq!(fs::read(file).unwrap(), bytes);
+    assert_eq!(fs::metadata(file).unwrap().modified().unwrap(), modified);
+
+    f.transcript(
+        A,
+        &f.work("alpha"),
+        10,
+        &[
+            user("check the sample", &f.work("alpha"), "2026-01-01T10:00:00Z"),
+            json!({"type": "custom-title", "customTitle": "Index audit"}),
+        ],
+    );
+    let found = f.json(&["find", "Index audit", "--json"]);
+    assert_eq!(found[0]["title"], "Index audit");
+    assert_eq!(found[0]["alias"], label);
+    f.ok(&["name", A, "--clear"]);
+    assert!(f.ok(&["show", A]).starts_with("Index audit\n"));
+    assert_eq!(
+        f.json(&["show", A, "--json"]).get("alias"),
+        Some(&Value::Null)
+    );
+    assert!(f.ids(&["find", label, "--json"]).is_empty());
+}
+
+#[test]
+fn concurrent_names_with_a_shared_id_and_duplicate_label_stay_independent() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let f = Fixture::new("alias-shared-id");
+    with_copilot(&f);
+    rollout(
+        &f,
+        "01",
+        D,
+        &[codex_message("user", "input_text", "Read the sample")],
+    );
+    let label = "校正";
+    assert_eq!(f.run(&["name", D, label]).status.code(), Some(1));
+    std::thread::scope(|s| {
+        s.spawn(|| f.ok(&["name", "copilot:dddd", label]));
+        s.spawn(|| f.ok(&["name", "codex:dddd", label]));
+    });
+    let rows = f.json(&["find", label, "--json"]);
+    let refs: Vec<_> = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["ref"].as_str().unwrap())
+        .collect();
+    assert_eq!(refs.len(), 2);
+    for source in ["copilot", "codex"] {
+        assert!(refs.contains(&format!("{source}:{D}").as_str()));
+    }
+    let mode = fs::metadata(f.root.join("claude/.sessio/aliases.json"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o600);
+    f.ok(&["name", "codex:dddd", "--clear"]);
+    let rows = f.json(&["find", label, "--json"]);
+    assert_eq!(rows.as_array().unwrap().len(), 1);
+    assert_eq!(rows[0]["ref"], format!("copilot:{D}"));
+}
+
+#[test]
+fn naming_never_replaces_unreadable_state_or_confuses_a_label_with_clear() {
+    let f = Fixture::new("alias-error");
+    f.ok(&["name", A, "--", "--clear"]);
+    for args in [
+        vec!["name", A],
+        vec!["name", A, "--clear", "other"],
+        vec!["name", A, "　"],
+        vec!["name", A, "line\nbreak"],
+        vec!["name", A, "\x1b[31mred"],
+    ] {
+        assert_eq!(f.run(&args).status.code(), Some(2), "{args:?}");
+    }
+    assert_eq!(f.json(&["show", A, "--json"])["alias"], "--clear");
+    let path = f.root.join("claude/.sessio/aliases.json");
+    fs::write(&path, "broken").unwrap();
+    let result = f.run(&["name", B, "another"]);
+    assert_eq!(result.status.code(), Some(1));
+    assert!(result.stdout.is_empty());
+    assert_eq!(fs::read_to_string(path).unwrap(), "broken");
+}
+
+#[test]
 fn show_takes_a_prefix_only_one_session_has() {
     let f = Fixture::new("show");
     let out = f.ok(&["show", "aaaa1"]);
@@ -879,12 +983,21 @@ fn a_pulled_ref_resolves_only_in_the_named_copy() {
     fs::write(projects.join(format!("{A}.jsonl")), format!("{line}\n")).unwrap();
     let _decoy = Decoy::start(&f, A, "busy");
     let reference = format!("claude:{A}");
+    f.ok(&["name", &reference, "Local notebook"]);
+    assert_eq!(
+        f.run(&["name", &reference, "--clear", "--host", "sample-peer"])
+            .status
+            .code(),
+        Some(2)
+    );
     let copy = f.json(&["show", &reference, "--host", "sample-peer", "--json"]);
+    assert_eq!(copy.get("alias"), Some(&Value::Null));
     assert_eq!(copy["ref"], reference);
     assert_eq!(copy["host"], "sample-peer");
     assert_eq!(copy["first_prompt"], "copied sample");
     assert!(copy["running"].is_null());
     let local = f.json(&["show", &reference, "--json"]);
+    assert_eq!(local["alias"], "Local notebook");
     assert!(local.get("host").is_none());
     assert_ne!(local["first_prompt"], copy["first_prompt"]);
     let tail = f.json(&["tail", &reference, "--host", "sample-peer", "--json"]);

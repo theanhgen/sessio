@@ -75,7 +75,7 @@ never are (`theme::tests::an_error_is_marked_without_colour`,
 ### Consequences
 
 What each action says, and what it leaves behind. `"x"` is the session's **target**: the first
-words of its title, quoted, at most `TARGET_MAX = 32` columns (`target()`).
+words of its alias or native title, quoted, at most `TARGET_MAX = 32` columns (`target()`).
 
 - **Every message about a session names it.** Refusals, warnings, progress and results all carry
   the target, so a message still says which session it means after `←→` has moved on, and a result
@@ -182,7 +182,7 @@ Verified against `handle_key` and `compose_key` in `src/ui.rs`.
 |---|---|
 | `↑` `↓` | previous / next project (in the `^g` list: previous / next issue) |
 | `←` `→` | previous / next session tab |
-| type | filter by title, project, first prompt (literal first, fuzzy fallback) |
+| type | filter by alias, native title, project, first prompt (literal first, fuzzy fallback) |
 | `⌫` | delete a character of the query |
 | `^w`, `⌥⌫` | delete the last word of the query |
 | `^u`, `⌘⌫` | clear the query |
@@ -271,7 +271,11 @@ Invariants:
   always fits: on a narrow strip its title is cut with `…`, never the tab. The status dot survives
   at any width. Before the preview loads, a Claude tab uses the last `/rename` in the final
   64 KiB, then the early custom title, generated title or first prompt. A cached preview from
-  before a rename must not replace the new title on refresh.
+  before a rename must not replace the new title on refresh. `sessions name <ref> "label"`
+  puts a private local alias ahead of that native title; `--clear` reveals the current title.
+  The alias never replaces the source-qualified ref, a native window title used for focus,
+  or JSON `title`. JSON session rows add `alias` (`null` if absent). Duplicate aliases are fine;
+  neither another source with the same id nor a pulled copy inherits one.
 - **Key bar shedding**: hints drop from the highest priority number down until the bar fits (the
   flash no longer competes for it). A key that acts on the highlighted session (`←→`, `↵`, `^o`,
   `^r`, `^a`, `⇥`, `^t follow`, `^g`) is offered only while there is one, and `^r` and `^t` only on a
@@ -294,6 +298,7 @@ Invariants:
   |---|---|---|
   | rule, title | the session's name (`copilot` tag first) | never |
   | state | `CHROME + 2` onward, then `▶ unfinished · <reason>` (see State summary) | never |
+  | native title | `title: …` when the heading is a private alias | with location |
   | location | `project · branch · N prompts` | 5th |
   | flags | `✓ contains "…"`, `🗄 archived …`, `⚑` issues | never; issues 3rd |
   | file facts | `tokens in … · out … · cache w … · r … · 12K file · auto-named`: what the file is, below what it is about; `auto-named` goes before the row is cut | 1st |
@@ -376,7 +381,7 @@ reader or dependency ships on this evidence.
 The query row and an empty list share one `QueryState`, so they cannot disagree. The row is
 `🔍 <query>▏  <mode> · <found>`; the mode is dim, the count takes the role in the table. A filter
 covers the selected tab, which the panel's highlight names, so the query row does not repeat
-it; text search, which reaches past the tab, says `all sessions` (or the tab it is counting in). Typing filters the `CAP = 300` newest sessions in the selected tab by title, project and
+it; text search, which reaches past the tab, says `all sessions` (or the tab it is counting in). Typing filters the `CAP = 300` newest sessions in the selected tab by alias, native title, project and
 first prompt; `^f` reads every supported local transcript (Claude, Copilot and Codex), past the cap, and loads
 what it finds.
 

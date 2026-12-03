@@ -2,7 +2,7 @@
  projects  │ type · ◆ 1 waiting on you · ? help · esc quit
  ⌂ everyt… │ 🔍 kubernetes▏  filter · no matches
  ⏸ open    │   nothing in ⌂ everything matches "kubernetes"
- ◆ waiting │   filtering looks at titles, projects and firs…
+ ◆ waiting │   filtering checks titles, aliases, projects a…
  ╌╌╌╌╌╌╌╌  │   ^f searches the full text of every session i…
  web-app   │   ^w drops a word · ^u clears the query
  api       │
@@ -21,7 +21,7 @@
  projects  │ type · ◆ 1 waiting on you · ? help · esc quit
  ⌂ everyt… │ 🔍 kubernetes▏  filter · no matches
  ⏸ open    │   nothing in ⌂ everything matches "kubernetes"
- ◆ waiting │   filtering looks at titles, projects and first prompts of the new…
+ ◆ waiting │   filtering checks titles, aliases, projects and first prompts of…
  ╌╌╌╌╌╌╌╌  │   ^f searches the full text of every session instead
  web-app   │   ^w drops a word · ^u clears the query
  api       │
@@ -46,7 +46,7 @@
  ↑↓ projects 24h all  │ type · ^f search-in-text · ◆ 1 waiting on you · ? help · esc quit · live
  ⌂ everything  6   7  │ 🔍 kubernetes▏  filter · no matches
  ⏸ open        2   3  │   nothing in ⌂ everything matches "kubernetes"
- ◆ waiting     1   1  │   filtering looks at titles, projects and first prompts of the newest 300
+ ◆ waiting     1   1  │   filtering checks titles, aliases, projects and first prompts of the newest 300
  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │   ^f searches the full text of every session instead
  web-app       2   2  │   ^w drops a word · ^u clears the query
  api           2   2  │
@@ -73,7 +73,7 @@
  ↑↓ projects  24h all  │ type · ^f search-in-text · ◆ 1 waiting on you · ? help · esc quit · live
  ⌂ everything   6   7  │ 🔍 kubernetes▏  filter · no matches
  ⏸ open         2   3  │   nothing in ⌂ everything matches "kubernetes"
- ◆ waiting      1   1  │   filtering looks at titles, projects and first prompts of the newest 300
+ ◆ waiting      1   1  │   filtering checks titles, aliases, projects and first prompts of the newest 300
  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │   ^f searches the full text of every session instead
  web-app        2   2  │   ^w drops a word · ^u clears the query
  api            2   2  │
@@ -114,7 +114,7 @@
  projects  │ ◆ 1 waiting on you · ? help
  ⌂ everyt… │ 🔍 kubernetes▏  filter · no matches
  ⏸ open    │   nothing in ⌂ everything matches "k…
- ◆ waiting │   filtering looks at titles, project…
+ ◆ waiting │   filtering checks titles, aliases,…
  ╌╌╌╌╌╌╌╌  │   ^f searches the full text of every…
  web-app   │   ^w drops a word · ^u clears the qu…
  api       │

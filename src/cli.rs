@@ -12,13 +12,27 @@ use std::process::{Command, Stdio};
 use sessio::live::LiveMap;
 use sessio::model::{self, Item};
 use sessio::safety::sanitize;
-use sessio::store::Archive;
+use sessio::store::{self, Archive};
 use sessio::discover::Source;
 use sessio::{discover, parse, rank, resume, search, ui};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
-pub const COMMANDS: &[&str] =
-    &["ls", "find", "show", "tail", "digest", "pull", "resume", "reply", "archive", "unarchive", "kill", "layout", "help"];
+pub const COMMANDS: &[&str] = &[
+    "ls",
+    "find",
+    "show",
+    "tail",
+    "digest",
+    "pull",
+    "resume",
+    "reply",
+    "name",
+    "archive",
+    "unarchive",
+    "kill",
+    "layout",
+    "help",
+];
 
 /// What `digest` covers when not told otherwise.
 const DEFAULT_SINCE: &str = "1d";
@@ -46,7 +60,7 @@ Running detection, reply, follow and kill are Claude-only.
 USAGE:
   sessions                          browse and resume (interactive)
   sessions ls [filters]             list sessions, newest first
-  sessions find <text> [filters]    rank by title, project and first prompt
+  sessions find <text> [filters]    rank by title, alias, project and first prompt
   sessions find --text <term>       search inside every transcript (needs rg)
   sessions show <ref> [--json]      recap, first and last prompt, and the last reply
   sessions tail <ref> [-n N] [--json]
@@ -68,6 +82,8 @@ USAGE:
            [--json]                   ref, outcome (answered or unknown), and answer;
                                       if unknown, inspect `sessions tail <ref>` before
                                       considering another send. Never auto-resends.
+  sessions name <ref> \"label\"       set a private local alias; JSON keeps the native title
+  sessions name <ref> --clear       remove the alias without renaming the session
   sessions archive <ref>...         hide from the dashboard and from ls
   sessions unarchive <ref>...
   sessions kill <ref> [--json]      end a running session idle for more than 48h
@@ -178,6 +194,7 @@ fn dispatch(cmd: &str, o: &Opts) -> Result<(), Fail> {
         "pull" => pull_cmd(o),
         "resume" => resume_cmd(o),
         "reply" => reply(o),
+        "name" => name(o),
         "archive" => archive(o, true),
         "unarchive" => archive(o, false),
         "kill" => kill_cmd(o),
@@ -202,6 +219,7 @@ struct Opts {
     text: bool,
     force: bool,
     print: bool,
+    clear: bool,
     auto: bool,
     help: bool,
     host: Option<String>,
@@ -227,6 +245,7 @@ fn flags_for(cmd: &str) -> Vec<&'static str> {
         "digest" => vec!["--since", "--project", "--here", "--limit", "--json", "--host"],
         "pull" => vec!["--days", "--json"],
         "reply" | "kill" => vec!["--json"],
+        "name" => vec!["--clear"],
         "layout" => vec!["--json", "--auto"],
         "resume" => vec!["--force", "--print"],
         _ => vec![],
@@ -294,6 +313,7 @@ fn parse(cmd: &str, raw: &[String]) -> Result<Opts, Fail> {
             "--text" => o.text = true,
             "--force" => o.force = true,
             "--print" => o.print = true,
+            "--clear" => o.clear = true,
             "--auto" => o.auto = true,
             "--host" => o.host = Some(value),
             "--since" => o.since = Some(value),
@@ -319,7 +339,7 @@ impl World {
     }
 
     fn from_catalog(catalog: Catalog, extra: &[PathBuf]) -> Self {
-        let items = model::load_settled(&catalog.rows, extra);
+        let items = model::load_settled(&catalog.rows, extra, &store::local_aliases());
         let mut archive = Archive::load();
         // What every dashboard refresh does: a session worked in since it was archived is back.
         archive.release_reactivated(
@@ -564,7 +584,7 @@ fn rows_text(w: &World, idx: &[usize], width: usize) -> String {
             w.catalog.short(it),
             ui::ago(it.mtime),
             pad(&it.project, pw),
-            one_line(&it.name)
+            one_line(it.display_name())
         );
         s.push_str(&clip(&line, width));
         s.push('\n');
@@ -605,8 +625,11 @@ fn show(o: &Opts) -> Result<(), Fail> {
         return Ok(());
     }
 
-    let mut s = format!("{}\n", one_line(title));
+    let mut s = format!("{}\n", one_line(it.alias.as_deref().unwrap_or(title)));
     let mut field = |k: &str, v: &str| s.push_str(&format!("  {k:<9} {v}\n"));
+    if it.alias.is_some() {
+        field("title", &one_line(title));
+    }
     field("ref", &it.reference());
     if let Some(host) = discover::host() {
         field("host", host);
@@ -1023,7 +1046,7 @@ fn digest(o: &Opts) -> Result<(), Fail> {
                 "  {}  {:>3}  {}{branch}",
                 w.catalog.short(it),
                 ui::ago(last_at(*i, a)),
-                one_line(title)
+                one_line(it.alias.as_deref().unwrap_or(title))
             );
             s.push_str(&clip(&head, width));
             s.push('\n');
@@ -1200,7 +1223,10 @@ fn reply(o: &Opts) -> Result<(), Fail> {
         return Err(err(format!("that session is running ({}) — answer it there", ui::running_where(l))));
     }
     if std::io::stderr().is_terminal() {
-        eprintln!("⏳ sending to \"{}\" …", clip(&one_line(&it.name), 60));
+        eprintln!(
+            "⏳ sending to \"{}\" …",
+            clip(&one_line(it.display_name()), 60)
+        );
     }
 
     let mut cmd = Command::new("claude");
@@ -1270,6 +1296,33 @@ fn reply_receipt(reference: &str, answer: Option<&str>) {
     ));
 }
 
+fn name(o: &Opts) -> Result<(), Fail> {
+    let (arg, label) = match (o.args.as_slice(), o.clear) {
+        ([arg, label], false) => (
+            arg,
+            Some(store::alias_label(label).ok_or_else(|| {
+                usage_err("name needs a nonblank, single-line label without control characters")
+            })?),
+        ),
+        ([arg], true) => (arg, None),
+        _ => {
+            return Err(usage_err(
+                "use `sessions name <ref> \"label\"` or `sessions name <ref> --clear`",
+            ))
+        }
+    };
+    let catalog = Catalog::scan();
+    let row = catalog.resolve(arg)?;
+    let reference = row.source.qualified(&row.id);
+    store::set_alias(&reference, label).map_err(|e| err(format!("can't save alias: {e}")))?;
+    let reference = sanitize(&reference);
+    match label {
+        Some(label) => out(&format!("named  {reference}  {label}\n")),
+        None => out(&format!("alias cleared  {reference}\n")),
+    }
+    Ok(())
+}
+
 fn archive(o: &Opts, archived: bool) -> Result<(), Fail> {
     if o.args.is_empty() {
         let cmd = if archived { "archive" } else { "unarchive" };
@@ -1291,7 +1344,7 @@ fn archive(o: &Opts, archived: bool) -> Result<(), Fail> {
         s.push_str(&format!(
             "{verb}  {}  {}\n",
             w.catalog.short(it),
-            one_line(&it.name)
+            one_line(it.display_name())
         ));
     }
     out(&s);
@@ -1322,12 +1375,13 @@ fn kill_cmd(o: &Opts) -> Result<(), Fail> {
         .map_err(|why| err(format!("won't end {}: {why}", w.catalog.short(it))))?;
     let ended = outcome == sessio::kill::Outcome::Ended;
     let days = sessio::kill::idle_days(idle_ms);
-    let title = one_line(&it.name);
     if o.json {
+        let title = one_line(&it.name);
         let j = KillJson {
             id: &it.id,
             r#ref: it.reference(),
             title: &title,
+            alias: it.alias.as_deref(),
             pid: l.pid,
             tty: (!l.tty.is_empty()).then_some(l.tty.as_str()),
             idle_days: days,
@@ -1335,6 +1389,7 @@ fn kill_cmd(o: &Opts) -> Result<(), Fail> {
         };
         out(&format!("{}\n", serde_json::to_string(&j).expect("plain data")));
     } else if ended {
+        let title = one_line(it.display_name());
         out(&format!(
             "ended  {}  pid {} · idle {days}d  {title}\n",
             w.catalog.short(it),
@@ -1362,6 +1417,7 @@ struct KillJson<'a> {
     id: &'a str,
     r#ref: String,
     title: &'a str,
+    alias: Option<&'a str>,
     pid: i32,
     tty: Option<&'a str>,
     idle_days: i64,
@@ -1390,6 +1446,7 @@ struct SessionJson<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     via: Option<&'static str>,
     title: &'a str,
+    alias: Option<&'a str>,
     project: &'a str,
     cwd: Option<&'a str>,
     branch: Option<&'a str>,
@@ -1424,6 +1481,7 @@ fn session_json<'a>(w: &'a World, it: &'a Item, title: &'a str) -> SessionJson<'
         source: it.source.as_str(),
         via: it.via_claude.then_some("claude"),
         title,
+        alias: it.alias.as_deref(),
         project: &it.project,
         cwd: it.cwd.as_deref(),
         branch: it.branch.as_deref(),
