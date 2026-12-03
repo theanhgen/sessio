@@ -188,7 +188,7 @@ Verified against `handle_key` and `compose_key` in `src/ui.rs`.
 | `↵` | resume here; on a running session switch to its window under Ghostty, else say where and require a second `↵` |
 | `^o` | resume in a new Ghostty window, keeping sessio open (same running guard as `↵`) |
 | `^n` | new session in the highlighted session's folder (new window under Ghostty) |
-| `^t` | follow / unfollow a running session's tail, read-only |
+| `^t` | follow / unfollow a running Claude session's tail, read-only; `sessions tail <ref>` reads any source once |
 | `^g` | show / hide the folder's GitHub issues; `↵` opens one, `esc` or `^g` goes back |
 | `^k` | end a running session idle > 48h; a second `^k` on the same pid confirms |
 | `?` | help; any key closes it |
@@ -323,6 +323,20 @@ Invariants:
   `header: cell · header: cell` line per row instead of cutting cells.
 - Times are one format everywhere: `22m`, `3h`, `2d`.
 - **Feedback** lasts `FLASH = 5s` and the list refreshes every `REFRESH = 2s`.
+
+## Transcript tail
+
+`sessions tail <ref>` is one observation of a saved transcript, not of a terminal or process.
+Resolve against the full catalog of the selected host, then open only the matching transcript.
+Unlike `show`, this needs no first prompt, full detail read, archive refresh, git or process
+check. `--host` reads a pulled snapshot; its observation time is when we read the copy.
+
+The CLI and `^t` share the final 256 KiB window. Read one preceding byte to recognize a line
+boundary; skip a cut JSON line rather than looking further back. Keep the newest visible entries
+in file order (20 by default for the CLI). A byte or entry cutoff sets `truncated`, even if no
+complete entries fit. Use the event's timestamp, or `null`, never the file time. Show human
+prompts, assistant text and tool names, not arguments, results or reasoning. `^t` still refreshes
+only for a running Claude; the CLI neither follows nor attaches.
 
 ## Codex storage
 

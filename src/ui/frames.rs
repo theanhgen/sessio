@@ -414,10 +414,26 @@ fn scenes() -> Vec<(&'static str, Scene)> {
                 name: it.name.clone(),
                 file: it.file.clone(),
                 entries: Some(vec![
-                    Entry { who: Who::You, text: "go ahead with the write-behind part".into() },
-                    Entry { who: Who::Claude, text: "Starting on the queue and its flush.".into() },
-                    Entry { who: Who::Tool, text: "Read, Edit, Bash".into() },
-                    Entry { who: Who::Claude, text: "The queue is in; the flush on shutdown is next.".into() },
+                    Entry {
+                        who: Who::You,
+                        at: None,
+                        text: "go ahead with the write-behind part".into(),
+                    },
+                    Entry {
+                        who: Who::Assistant,
+                        at: None,
+                        text: "Starting on the queue and its flush.".into(),
+                    },
+                    Entry {
+                        who: Who::Tool,
+                        at: None,
+                        text: "Read, Edit, Bash".into(),
+                    },
+                    Entry {
+                        who: Who::Assistant,
+                        at: None,
+                        text: "The queue is in; the flush on shutdown is next.".into(),
+                    },
                 ]),
                 ended: false,
             });

@@ -21,7 +21,7 @@ use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 use crate::discover::{mtime_ms, Row, Source};
-use crate::parse::{line_str, Detail, Head, Tail, TAIL_WINDOW};
+use crate::parse::{line_str, Detail, Head, Tail, Who, TAIL_WINDOW};
 use crate::safety::{js_trim, sanitize, valid_path};
 
 /// Archive/search keys for Copilot sessions live under this prefix, so they can never collide
@@ -234,6 +234,22 @@ fn assistant_reply(o: &Value) -> Option<String> {
     let text = sanitize(data.get("content")?.as_str()?);
     let t = js_trim(&text);
     (!t.is_empty()).then(|| t.to_string())
+}
+
+pub(crate) fn tail_entry(o: &Value) -> Option<(Who, String)> {
+    let data = &o["data"];
+    if !data["parentToolCallId"].is_null() || !o["agentId"].is_null() {
+        return None;
+    }
+    match o["type"].as_str()? {
+        "user.message" => Some((Who::You, human_prompt(o)?)),
+        "assistant.message" => Some((Who::Assistant, assistant_reply(o)?)),
+        "tool.execution_start" => {
+            let name = sanitize(data["toolName"].as_str()?);
+            (!name.trim().is_empty()).then(|| (Who::Tool, name.trim().into()))
+        }
+        _ => None,
+    }
 }
 
 fn task_summary(o: &Value) -> Option<String> {

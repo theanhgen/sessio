@@ -678,7 +678,7 @@ impl App {
         let it = &self.items[i];
         let short = target(it.display_name());
         if it.source != Source::Claude {
-            // Neither the running check nor the tail reader knows Copilot's events.
+            // Only Claude has running detection; other sources still have a finite CLI tail.
             self.say(Tone::Warning, format!("{short}: follow is Claude-only"));
             return;
         }
@@ -3152,7 +3152,7 @@ fn follow_preview(app: &App, f: &Follow, width: usize, rows: usize) -> Vec<Line<
                         theme::attention(),
                         wrap_plain(&e.text, prose, 4).into_iter().map(Line::from).collect(),
                     ),
-                    Who::Claude => gutter_block(
+                    Who::Assistant => gutter_block(
                         "claude",
                         theme::voice(),
                         md_lines(&e.text, prose),
@@ -3350,7 +3350,7 @@ fn help_lines(cols: usize, rows: usize) -> Vec<Line<'static>> {
     v.extend([
         k("^a", "archive / unarchive (a session you work in again comes back)"),
         k("^r", "reply without opening, one turn (Claude only); failed text is kept"),
-        k("^t", "follow a running session's tail, read-only; any move stops"),
+        k("^t", "follow running Claude; any move stops · sessions tail <ref> reads once"),
         k("⇥ ^e", "give the latest reply more room / less · PgUp PgDn scroll it"),
         k("^g", "GitHub issues for the session's repo (needs gh; ↵ opens one)"),
         k("↵", "resume here. Running (◉ ◆): under Ghostty, switches to its terminal"),
@@ -4453,7 +4453,7 @@ mod tests {
         let mut app = running_fixture();
         app.toggle_follow();
         app.follow.as_mut().unwrap().entries =
-            Some(vec![Entry { who: Who::Claude, text: "shipped it".into() }]);
+            Some(vec![Entry { who: Who::Assistant, at: None, text: "shipped it".into() }]);
 
         app.note_follow_live();
         assert!(!app.follow.as_ref().unwrap().ended, "still running");
@@ -4473,7 +4473,11 @@ mod tests {
         let mut app = running_fixture();
         app.toggle_follow();
         let entries = (0..FOLLOW_ENTRIES)
-            .map(|n| Entry { who: if n % 2 == 0 { Who::You } else { Who::Claude }, text: format!("entry {n}") })
+            .map(|n| Entry {
+                who: if n % 2 == 0 { Who::You } else { Who::Assistant },
+                at: None,
+                text: format!("entry {n}"),
+            })
             .collect();
         app.follow.as_mut().unwrap().entries = Some(entries);
         let rows = frame(&mut app, 120, 16);

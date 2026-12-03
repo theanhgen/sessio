@@ -138,7 +138,7 @@ Missing sources are skipped. All three share the same 300-session browse cap.
 | `^f` | full-text search the current query across every transcript on disk, past the 300 too (needs ripgrep) |
 | `^a` | archive / unarchive the selected session (sessio-local hide only) |
 | `^r` | reply to the selected session without opening it |
-| `^t` | follow the selected running (`◉`) session's tail, read-only; any move stops following |
+| `^t` | follow the selected running Claude session, read-only; any move stops following. For a one-time read of any source, use `sessions tail <ref>` |
 | `^g` | open GitHub issues for the session's repo (needs `gh`); `↵` opens one in the browser |
 | `⇥` / `^e` | give the latest reply more room (hides the first/last prompts), or back |
 | `PgUp` / `PgDn` | scroll the latest reply a page; only the reply moves |
@@ -162,6 +162,7 @@ sessions ls --waiting              # running sessions blocked on you
 sessions find "login bug"          # rank by title, project and first prompt
 sessions find --text ECONNRESET    # search inside every transcript (needs rg)
 sessions show copilot:dddd4444     # recap, first and last prompt, last reply
+sessions tail codex:dddd4444 -n 5  # last five conversation entries, oldest first
 sessions resume 1b6324f5           # resume in its own folder, in this terminal
 sessions reply 1b6324f5 "run the tests again"   # one turn, without opening it
 sessions archive 1b6324f5          # hide it; `unarchive` undoes it
@@ -180,6 +181,12 @@ sessions digest --host lansium     # what happened over there; `sessions --host 
   lists qualified candidates instead of picking one, even for an action like `reply`.
   JSON session rows include the full `ref`; for a pulled row, pass its `host` separately:
   `sessions show claude:aaaa1111 --host sample-peer`. This reads the copy, not the local session.
+- **`tail`** reads a transcript once, whether the session is saved, running or a pulled copy.
+  It shows who spoke and when: your prompts, assistant text and tool names, not tool arguments
+  or results. `-n` / `--limit` defaults to 20; `-n 0` shows everything that fits in the final
+  256 KiB. `--json` returns `entries` (`kind`, `at`, `text`) in transcript order; `at` is `null`
+  if the event has no usable timestamp. `truncated` means the byte or entry limit left earlier
+  material out. This is not a terminal screen: a waiting dialog need not be in the transcript.
 - **Filters** for `ls` and `find`: `-p`/`--project <name>`, `--here`, `--open`, `--running`,
   `--waiting`, `--archived`, `-n`/`--limit <N>`.
 - **`--json`** on `ls`, `find` and `show` prints one JSON document with the state the dashboard
@@ -243,7 +250,7 @@ sessions digest --host lansium     # what happened over there; `sessions --host 
   machine or a `~/.ssh/config` alias, and needs key login: the pull never prompts. It runs one
   `find` over there and copies with `rsync`, so a second pull only moves what changed, and a
   transcript the other machine deletes stays here. `--host <host>` then reads that copy instead of
-  this machine's sessions, in `ls`, `find`, `show`, `digest` and the dashboard (`sessions --host
+  this machine's sessions, in `ls`, `find`, `show`, `tail`, `digest` and the dashboard (`sessions --host
   <host>`). It is read-only: commands that act on a session refuse `--host`, the dashboard's
   acting keys say so, and nothing from this machine (git changes, running processes) is shown as
   the other's. `--json` rows carry `"host"`. `sessions pull` with no host lists the copies, when

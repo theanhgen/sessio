@@ -191,6 +191,174 @@ fn codex_message(role: &str, block: &str, text: &str) -> Value {
 }
 
 #[test]
+fn tail_limits_visible_entries_in_file_order_and_labels_unknown_times() {
+    let f = Fixture::new("tail-claude");
+    let dir = f.work("alpha");
+    let at = "2026-09-01T10:00:00Z";
+    let mut records: Vec<_> = (0..21)
+        .map(|i| user(&format!("question {i}"), &dir, at))
+        .collect();
+    records.extend([
+        json!({"type":"assistant","message":{"content":[
+            {"type":"tool_use","name":"Re\u{001b}ad","input":{"path":"not for the tail"}},
+            {"type":"text","text":"line one\nline two\u{0007}"}
+        ]}}),
+        json!({"type":"user","message":{"content":[{"type":"tool_result","content":"not a prompt"}]}}),
+        json!({"type":"user","promptSource":"typed","isMeta":true,"message":{"content":"not a human"}}),
+    ]);
+    f.transcript(D, &dir, 0, &records);
+    let latest = f.json(&["tail", "dddd", "-n", "3", "--json"]);
+    assert_eq!(latest["ref"], format!("claude:{D}"));
+    assert_eq!(latest["source"], "claude");
+    assert!(latest.get("host").is_none());
+    assert!(latest["transcript"]
+        .as_str()
+        .unwrap()
+        .ends_with(&format!("/{D}.jsonl")));
+    assert!(chrono::DateTime::parse_from_rfc3339(latest["observed_at"].as_str().unwrap()).is_ok());
+    assert_eq!(latest["truncated"], true);
+    assert_eq!(
+        latest["entries"],
+        json!([
+            {"kind":"you","at":at,"text":"question 20"},
+            {"kind":"tool","at":null,"text":"Read"},
+            {"kind":"assistant","at":null,"text":"line one\nline two"},
+        ])
+    );
+    let default = f.json(&["tail", D, "--json"]);
+    assert_eq!(default["entries"].as_array().unwrap().len(), 20);
+    let all = f.json(&["tail", D, "--json", "--limit=0"]);
+    assert_eq!(all["truncated"], false);
+    assert_eq!(all["entries"].as_array().unwrap().len(), 23);
+    let text = f.ok(&["tail", D, "-n", "1"]);
+    assert!(
+        text.contains("earlier transcript omitted")
+            && text.contains("time unknown  claude: line one\n  line two")
+    );
+    assert!(!text.contains("question") && !text.contains('\x07'));
+}
+
+#[test]
+fn tail_never_reads_back_for_a_clipped_record_or_requires_a_first_prompt() {
+    let f = Fixture::new("tail-window");
+    let dir = f.work("alpha");
+    f.transcript(D, &dir, 0, &[]);
+    let empty = f.json(&["tail", D, "--json"]);
+    assert_eq!(empty["entries"], json!([]));
+    assert_eq!(empty["truncated"], false);
+
+    f.transcript(
+        D,
+        &dir,
+        0,
+        &[
+            assistant(&"x".repeat(300_000), "2026-01-03T08:01:00Z"),
+            assistant("after the cut", "not a time"),
+        ],
+    );
+    let path = Path::new(empty["transcript"].as_str().unwrap());
+    use std::io::Write;
+    fs::OpenOptions::new()
+        .append(true)
+        .open(path)
+        .unwrap()
+        .write_all(b"{\"type\":\"assistant\"")
+        .unwrap();
+    let result = f.json(&["tail", D, "-n", "0", "--json"]);
+    assert_eq!(result["truncated"], true);
+    assert_eq!(
+        result["entries"],
+        json!([{"kind":"assistant","at":null,"text":"after the cut"}])
+    );
+    for args in [
+        &["tail"][..],
+        &["tail", A, B],
+        &["tail", D, "-n", "-1"],
+        &["tail", D, "--follow"],
+    ] {
+        assert_eq!(f.run(args).status.code(), Some(2), "{args:?}");
+    }
+}
+
+#[test]
+fn tail_reads_primary_copilot_and_codex_events_not_echoes_or_tool_payloads() {
+    let f = Fixture::new("tail-sources");
+    let at = "2026-01-03T08:01:00Z";
+    f.copilot(
+        D,
+        "",
+        0,
+        &[
+            cp_event(
+                "user.message",
+                json!({"content":"compare","transformedContent":"injected"}),
+                at,
+            ),
+            cp_event(
+                "user.message",
+                json!({"content":"machine task","source":"agent"}),
+                at,
+            ),
+            cp_event(
+                "assistant.message",
+                json!({"content":"child answer","parentToolCallId":"c"}),
+                at,
+            ),
+            cp_event(
+                "assistant.message",
+                json!({"content":"","toolRequests":[{"name":"Read"}]}),
+                at,
+            ),
+            cp_event(
+                "tool.execution_start",
+                json!({"toolName":"Read","arguments":{"file":"secret input"}}),
+                at,
+            ),
+            cp_event(
+                "tool.execution_start",
+                json!({"toolName":"child tool","parentToolCallId":"c"}),
+                at,
+            ),
+            cp_event(
+                "tool.execution_complete",
+                json!({"result":"secret output"}),
+                at,
+            ),
+            cp_event("assistant.message", json!({"content":"done"}), at),
+        ],
+    );
+    rollout(
+        &f,
+        "03",
+        D,
+        &[
+            codex_message("user", "input_text", "<environment_context>injected"),
+            codex_message("user", "input_text", "compare"),
+            json!({"type":"event_msg","payload":{"type":"user_message","message":"compare"}}),
+            json!({"type":"response_item","timestamp":at,"payload":{"type":"function_call","name":"Read","arguments":"secret input"}}),
+            json!({"type":"response_item","payload":{"type":"function_call_output","output":"secret output"}}),
+            json!({"type":"response_item","payload":{"type":"reasoning","text":"not a reply"}}),
+            codex_message("assistant", "output_text", "done"),
+        ],
+    );
+    assert_eq!(f.run(&["tail", D, "--json"]).status.code(), Some(1));
+    for source in ["copilot", "codex"] {
+        let result = f.json(&["tail", &format!("{source}:dddd"), "--json"]);
+        assert_eq!(result["ref"], format!("{source}:{D}"));
+        assert_eq!(result["source"], source);
+        assert_eq!(result["truncated"], false);
+        assert_eq!(
+            result["entries"],
+            json!([
+                {"kind":"you","text":"compare","at":at},
+                {"kind":"tool","text":"Read","at":at},
+                {"kind":"assistant","text":"done","at":at},
+            ])
+        );
+    }
+}
+
+#[test]
 fn codex_rollouts_list_once_and_show_visible_messages_and_latest_usage() {
     let f = Fixture::new("codex-read");
     let old = rollout(
@@ -610,6 +778,16 @@ fn a_pulled_ref_resolves_only_in_the_named_copy() {
     let local = f.json(&["show", &reference, "--json"]);
     assert!(local.get("host").is_none());
     assert_ne!(local["first_prompt"], copy["first_prompt"]);
+    let tail = f.json(&["tail", &reference, "--host", "sample-peer", "--json"]);
+    assert_eq!(tail["ref"], reference);
+    assert_eq!(tail["host"], "sample-peer");
+    assert_eq!(tail["entries"][0]["text"], "copied sample");
+    assert!(f
+        .ok(&["tail", &reference, "--host", "sample-peer"])
+        .contains("pulled snapshot @sample-peer"));
+    let running = f.json(&["tail", &reference, "-n", "1", "--json"]);
+    assert_eq!(running["entries"][0]["text"], local["last_reply"]);
+    assert!(running.get("host").is_none());
     assert_eq!(
         f.run(&["show", "claude:cccc", "--host", "sample-peer"])
             .status

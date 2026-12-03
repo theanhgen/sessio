@@ -7,7 +7,7 @@ use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 use crate::discover::{mtime_ms, Row, Source};
-use crate::parse::{Detail, Head, Tail, Usage, TAIL_WINDOW};
+use crate::parse::{Detail, Head, Tail, Usage, Who, TAIL_WINDOW};
 use crate::safety::{sanitize, valid_path};
 
 pub const UNREADABLE: &str = "(unreadable codex session)";
@@ -169,6 +169,30 @@ fn visible(o: &Value) -> Option<(&str, String)> {
     let role = message(o, &mut parts)?;
     let text = sanitize(&parts.join("\n\n"));
     (!text.trim().is_empty()).then(|| (role, text.trim().into()))
+}
+
+pub(crate) fn tail_entry(o: &Value) -> Option<(Who, String)> {
+    if let Some((role, text)) = visible(o) {
+        return Some((
+            if role == "user" {
+                Who::You
+            } else {
+                Who::Assistant
+            },
+            text,
+        ));
+    }
+    let p = &o["payload"];
+    if o["type"] == "response_item"
+        && matches!(
+            p["type"].as_str(),
+            Some("function_call" | "custom_tool_call")
+        )
+    {
+        let name = sanitize(p["name"].as_str()?);
+        return (!name.trim().is_empty()).then(|| (Who::Tool, name.trim().into()));
+    }
+    None
 }
 
 fn events(reader: impl BufRead, mut visit: impl FnMut(&Value) -> bool) {

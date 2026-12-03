@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `sessions tail <ref> [-n N] [--json]` shows the last conversation entries with speakers and
+  event times. It reads the final 256 KiB once, for Claude, Copilot, Codex or a pulled Claude
+  copy (`--host`), without attaching to a process.
 - **Codex CLI sessions join the list.** Browse and search dated rollouts, see prompts, replies
   and token usage, and resume with `codex resume <id>` in the recorded folder. The dashboard
   tags companion sessions `codex · via claude`. No SQLite dependency or writes to Codex's store.

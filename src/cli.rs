@@ -18,7 +18,7 @@ use sessio::{discover, parse, rank, resume, search, ui};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 pub const COMMANDS: &[&str] =
-    &["ls", "find", "show", "digest", "pull", "resume", "reply", "archive", "unarchive", "kill", "layout", "help"];
+    &["ls", "find", "show", "tail", "digest", "pull", "resume", "reply", "archive", "unarchive", "kill", "layout", "help"];
 
 /// What `digest` covers when not told otherwise.
 const DEFAULT_SINCE: &str = "1d";
@@ -49,6 +49,9 @@ USAGE:
   sessions find <text> [filters]    rank by title, project and first prompt
   sessions find --text <term>       search inside every transcript (needs rg)
   sessions show <ref> [--json]      recap, first and last prompt, and the last reply
+  sessions tail <ref> [-n N] [--json]
+                                    last {DEFAULT_LIMIT} conversation entries, oldest first;
+                                    -n 0: all in the final 256 KiB (not a live screen)
   sessions digest [--since 1d]      what happened: per project, each session's recap,
                                     your prompts and the files it changed (30m, 12h,
                                     2d, 1w or today; filters -p, --here, --json)
@@ -85,7 +88,7 @@ FILTERS (ls, find):
   -n, --limit <N>        default {DEFAULT_LIMIT}, 0 for all
   --json                 one JSON array, for scripts and agents
   --host <name>          read a pulled machine instead of this one (ls, find,
-                         show, digest and the dashboard); read-only
+                         show, tail, digest and the dashboard); read-only
 
 A <ref> is claude:<id>, copilot:<id> or codex:<id>. A unique id or prefix also works.
 ls prints a safe abbreviation; JSON rows give the full ref. For a pulled row,
@@ -136,11 +139,14 @@ pub fn run(cmd: &str, args: &[String]) -> i32 {
     match result {
         Ok(()) => 0,
         Err(Fail::Usage(m)) => {
-            eprintln!("sessions: {m}\nRun `sessions --help` for usage.");
+            eprintln!(
+                "sessions: {}\nRun `sessions --help` for usage.",
+                sanitize(&m)
+            );
             2
         }
         Err(Fail::Error(m)) => {
-            eprintln!("sessions: {m}");
+            eprintln!("sessions: {}", sanitize(&m));
             1
         }
     }
@@ -162,6 +168,7 @@ fn dispatch(cmd: &str, o: &Opts) -> Result<(), Fail> {
             list(o, Some(&q))
         }
         "show" => show(o),
+        "tail" => tail(o),
         "digest" => digest(o),
         "pull" => pull_cmd(o),
         "resume" => resume_cmd(o),
@@ -202,7 +209,7 @@ const LIST_FLAGS: &[&str] = &[
 ];
 
 /// The commands that only read, and so may read another machine's copy.
-const HOST_COMMANDS: &[&str] = &["ls", "find", "show", "digest"];
+const HOST_COMMANDS: &[&str] = &["ls", "find", "show", "tail", "digest"];
 
 /// The flags each command accepts. Anything else is refused rather than ignored: an agent that
 /// misspells `--open` should hear about it, not get every session back.
@@ -211,6 +218,7 @@ fn flags_for(cmd: &str) -> Vec<&'static str> {
         "ls" => LIST_FLAGS.to_vec(),
         "find" => [LIST_FLAGS, &["--text"]].concat(),
         "show" => vec!["--json", "--host"],
+        "tail" => vec!["--limit", "--json", "--host"],
         "digest" => vec!["--since", "--project", "--here", "--limit", "--json", "--host"],
         "pull" => vec!["--days", "--json"],
         "kill" => vec!["--json"],
@@ -248,7 +256,7 @@ fn parse(cmd: &str, raw: &[String]) -> Result<Opts, Fail> {
         };
         if flag == "--host" && !HOST_COMMANDS.contains(&cmd) && cmd != "help" {
             return Err(usage_err(format!(
-                "{cmd} acts on this machine's sessions; --host only reads (ls, find, show, digest)"
+                "{cmd} acts on this machine's sessions; --host only reads (ls, find, show, tail, digest)"
             )));
         }
         if !allowed.contains(&flag) {
@@ -646,6 +654,80 @@ fn show(o: &Opts) -> Result<(), Fail> {
     }
     section("last reply", d.reply.as_deref());
     out(&s);
+    Ok(())
+}
+
+#[derive(serde::Serialize)]
+struct TailJson {
+    r#ref: String,
+    source: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    host: Option<&'static str>,
+    transcript: String,
+    observed_at: String,
+    #[serde(flatten)]
+    tail: parse::ConversationTail,
+}
+
+fn tail(o: &Opts) -> Result<(), Fail> {
+    let arg = one_ref(o, "tail")?;
+    // No World: a tail needs neither other transcripts' contents nor local git, archive or pid state.
+    let catalog = Catalog::scan();
+    let row = catalog.resolve(arg)?;
+    let limit = match o.limit {
+        Some(0) => usize::MAX,
+        n => n.unwrap_or(DEFAULT_LIMIT),
+    };
+    let reference = row.source.qualified(&row.id);
+    let tail = parse::conversation_tail(row.source, &row.file, parse::FOLLOW_WINDOW, limit)
+        .map_err(|e| {
+            err(format!(
+                "cannot read transcript for {}: {e}",
+                one_line(&sanitize(&reference))
+            ))
+        })?;
+    let result = TailJson {
+        r#ref: reference,
+        source: row.source.as_str(),
+        host: discover::host(),
+        transcript: row.file.display().to_string(),
+        observed_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        tail,
+    };
+    if o.json {
+        out(&format!(
+            "{}\n",
+            serde_json::to_string(&result).expect("plain data")
+        ));
+    } else {
+        let origin = result
+            .host
+            .map_or_else(|| "transcript".into(), |h| format!("pulled snapshot @{h}"));
+        let mut s = format!(
+            "{} · {origin} · read at {}\n",
+            one_line(&sanitize(&result.r#ref)),
+            result.observed_at
+        );
+        if result.tail.truncated {
+            s.push_str("… earlier transcript omitted\n");
+        }
+        if result.tail.entries.is_empty() {
+            s.push_str("no conversation entries in the transcript window\n");
+        }
+        for entry in result.tail.entries {
+            let who = match entry.who {
+                parse::Who::You => "you",
+                parse::Who::Assistant => result.source,
+                parse::Who::Tool => "tool",
+            };
+            let at = entry.at.as_deref().unwrap_or("time unknown");
+            s.push_str(&format!(
+                "{at}  {who}: {}\n",
+                entry.text.replace('\n', "\n  ")
+            ));
+        }
+        out(&s);
+    }
     Ok(())
 }
 
