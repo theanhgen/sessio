@@ -1,6 +1,6 @@
 [package]
 name = "sessio"
-version = "1.8.0"
+version = "1.9.0"
 edition = "2021"
 rust-version = "1.89"
 description = "Find the coding-agent session you left and pick it back up: a terminal dashboard and CLI for Claude Code, GitHub Copilot CLI, Codex CLI and Antigravity CLI sessions."

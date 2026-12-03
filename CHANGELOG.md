@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.9.0 - 2026-12-03
 
 ### Added
 - `sessions spotlight install|sync|status|uninstall` (macOS, Ghostty and Rex): a Spotlight launcher per
