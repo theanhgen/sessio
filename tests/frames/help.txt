@@ -1,132 +1,132 @@
 === 60x18 ===
 sessio — keys and marks · any key closes
-↑ ↓    switch project · ← → move session selection (→ revea…
-type   filter the newest 300 by name/project/prompt · ^w ⌥⌫…
-^f     full-text search of every transcript on disk, past t…
-^a     archive / unarchive (a session you work in again com…
-^r     reply without opening, one turn (Claude only); faile…
-^t     follow a running session's tail, read-only; any move…
+↑ ↓    project/⚙ helpers · ← → session · sessions name <ref…
+type   newest 300 + pins: alias/title/project/prompt/branch…
+^f     search transcripts + agy summaries · ^w ⌥⌫ drop word…
+^a     archive / unarchive; keeps ★ pinned · CLI: pin/unpin…
+^r     reply once to Claude; failed draft kept · CLI: sessi…
+^t     follow running Claude; any move stops · sessions tai…
 ⇥ ^e   give the latest reply more room / less · PgUp PgDn s…
-^g     GitHub issues for the session's repo (needs gh; ↵ op…
-↵      resume here. Running (◉ ◆): under Ghostty, switches…
-       by tty; otherwise says its pid · tty. ↵ again opens…
+^g     GitHub issues (gh; ↵ opens one) · sessions ls --repo…
+↵      resume here. Running: try its Ghostty tty or same-se…
+       otherwise says its pid · tty. ↵ again opens twice. C…
 ^o     resume in a new Ghostty window, keeping sessio open…
 ^n     new session in its folder: a new Ghostty window, els…
-^k     end a running session idle over 48h; ^k again to con…
+^k     end idle >48h; confirm with ^k. Background: use clau…
 ? esc  this help · esc leaves ^f text search, otherwise qui…
 
-process    ◆ waiting  stopped on a question or permission p…
+process    ◆ waiting  question or permission prompt; backgr…
 … a taller window shows the rest · any key closes
 === 80x24 ===
 sessio — keys and marks · any key closes
-↑ ↓    switch project · ← → move session selection (→ reveals more)
-type   filter the newest 300 by name/project/prompt · ^w ⌥⌫ word · ^u ⌘⌫ all
-^f     full-text search of every transcript on disk, past the newest 300 too
-^a     archive / unarchive (a session you work in again comes back)
-^r     reply without opening, one turn (Claude only); failed text is kept
-^t     follow a running session's tail, read-only; any move stops
+↑ ↓    project/⚙ helpers · ← → session · sessions name <ref> "label" or --clear
+type   newest 300 + pins: alias/title/project/prompt/branch/cwd/source/exact ref
+^f     search transcripts + agy summaries · ^w ⌥⌫ drop word · ^u ⌘⌫ clear query
+^a     archive / unarchive; keeps ★ pinned · CLI: pin/unpin <ref>, ls --pinned
+^r     reply once to Claude; failed draft kept · CLI: sessions reply --json
+^t     follow running Claude; any move stops · sessions tail <ref> reads once
 ⇥ ^e   give the latest reply more room / less · PgUp PgDn scroll it
-^g     GitHub issues for the session's repo (needs gh; ↵ opens one)
-↵      resume here. Running (◉ ◆): under Ghostty, switches to its terminal
-       by tty; otherwise says its pid · tty. ↵ again opens a second copy
+^g     GitHub issues (gh; ↵ opens one) · sessions ls --repo spans worktrees
+↵      resume here. Running: try its Ghostty tty or same-session Rex pane;
+       otherwise says its pid · tty. ↵ again opens twice. CLI: resume --check
 ^o     resume in a new Ghostty window, keeping sessio open (same guard)
 ^n     new session in its folder: a new Ghostty window, else replaces sessio
-^k     end a running session idle over 48h; ^k again to confirm
+^k     end idle >48h; confirm with ^k. Background: use claude agents
 ? esc  this help · esc leaves ^f text search, otherwise quits · ^c quits
 
-process    ◆ waiting  stopped on a question or permission prompt: your move
-           ◉ running  a claude is attached, busy or idle (preview: pid · tty)
+process    ◆ waiting  question or permission prompt; background: see the reason
+           ◉ running  attached claude or background job (↵: claude agents)
            stale      running but idle for over 48h; ^k can end it
-transcript ● ○        written in the last 5 min / 24 h; not running
-unfinished ▶          your prompt got no reply · its recap says your move ·
-                      Claude asked or proposed next (for 3 days) · uncommitted
-                      changes in its folder (git WIP, newest session there)
-agent      copilot    a GitHub Copilot CLI session: no ^r, no ^k
+transcript ● ○        written in last 5 min / 24 h · ✦ new reply since preview
+unfinished ▶          no reply · recap says your move · uncommitted changes
+                      Claude asked or proposed next (for 3 days)
+agent      copilot/codex/agy agy: summary only, untitled → ⚙ · no live/^r/^t/^k
+Recorded model · host last pulled ≠ transcript age · missing? sessions doctor
 === 104x26 ===
 sessio — keys and marks · any key closes
-↑ ↓    switch project · ← → move session selection (→ reveals more)
-type   filter the newest 300 by name/project/prompt · ^w ⌥⌫ word · ^u ⌘⌫ all
-^f     full-text search of every transcript on disk, past the newest 300 too
-^a     archive / unarchive (a session you work in again comes back)
-^r     reply without opening, one turn (Claude only); failed text is kept
-^t     follow a running session's tail, read-only; any move stops
+↑ ↓    project/⚙ helpers · ← → session · sessions name <ref> "label" or --clear
+type   newest 300 + pins: alias/title/project/prompt/branch/cwd/source/exact ref
+^f     search transcripts + agy summaries · ^w ⌥⌫ drop word · ^u ⌘⌫ clear query
+^a     archive / unarchive; keeps ★ pinned · CLI: pin/unpin <ref>, ls --pinned
+^r     reply once to Claude; failed draft kept · CLI: sessions reply --json
+^t     follow running Claude; any move stops · sessions tail <ref> reads once
 ⇥ ^e   give the latest reply more room / less · PgUp PgDn scroll it
-^g     GitHub issues for the session's repo (needs gh; ↵ opens one)
-↵      resume here. Running (◉ ◆): under Ghostty, switches to its terminal
-       by tty; otherwise says its pid · tty. ↵ again opens a second copy
+^g     GitHub issues (gh; ↵ opens one) · sessions ls --repo spans worktrees
+↵      resume here. Running: try its Ghostty tty or same-session Rex pane;
+       otherwise says its pid · tty. ↵ again opens twice. CLI: resume --check
 ^o     resume in a new Ghostty window, keeping sessio open (same guard)
 ^n     new session in its folder: a new Ghostty window, else replaces sessio
-^k     end a running session idle over 48h; ^k again to confirm
+^k     end idle >48h; confirm with ^k. Background: use claude agents
 ? esc  this help · esc leaves ^f text search, otherwise quits · ^c quits
 
-process    ◆ waiting  stopped on a question or permission prompt: your move
-           ◉ running  a claude is attached, busy or idle (preview: pid · tty)
+process    ◆ waiting  question or permission prompt; background: see the reason
+           ◉ running  attached claude or background job (↵: claude agents)
            stale      running but idle for over 48h; ^k can end it
-transcript ● ○        written in the last 5 min / 24 h; not running
-unfinished ▶          your prompt got no reply · its recap says your move ·
-                      Claude asked or proposed next (for 3 days) · uncommitted
-                      changes in its folder (git WIP, newest session there)
-agent      copilot    a GitHub Copilot CLI session: no ^r, no ^k
+transcript ● ○        written in last 5 min / 24 h · ✦ new reply since preview
+unfinished ▶          no reply · recap says your move · uncommitted changes
+                      Claude asked or proposed next (for 3 days)
+agent      copilot/codex/agy agy: summary only, untitled → ⚙ · no live/^r/^t/^k
+Recorded model · host last pulled ≠ transcript age · missing? sessions doctor
 === 160x40 ===
 sessio — keys and marks · any key closes
-↑ ↓    switch project · ← → move session selection (→ reveals more)
-type   filter the newest 300 by name/project/prompt · ^w ⌥⌫ word · ^u ⌘⌫ all
-^f     full-text search of every transcript on disk, past the newest 300 too
-^a     archive / unarchive (a session you work in again comes back)
-^r     reply without opening, one turn (Claude only); failed text is kept
-^t     follow a running session's tail, read-only; any move stops
+↑ ↓    project/⚙ helpers · ← → session · sessions name <ref> "label" or --clear
+type   newest 300 + pins: alias/title/project/prompt/branch/cwd/source/exact ref
+^f     search transcripts + agy summaries · ^w ⌥⌫ drop word · ^u ⌘⌫ clear query
+^a     archive / unarchive; keeps ★ pinned · CLI: pin/unpin <ref>, ls --pinned
+^r     reply once to Claude; failed draft kept · CLI: sessions reply --json
+^t     follow running Claude; any move stops · sessions tail <ref> reads once
 ⇥ ^e   give the latest reply more room / less · PgUp PgDn scroll it
-^g     GitHub issues for the session's repo (needs gh; ↵ opens one)
-↵      resume here. Running (◉ ◆): under Ghostty, switches to its terminal
-       by tty; otherwise says its pid · tty. ↵ again opens a second copy
+^g     GitHub issues (gh; ↵ opens one) · sessions ls --repo spans worktrees
+↵      resume here. Running: try its Ghostty tty or same-session Rex pane;
+       otherwise says its pid · tty. ↵ again opens twice. CLI: resume --check
 ^o     resume in a new Ghostty window, keeping sessio open (same guard)
 ^n     new session in its folder: a new Ghostty window, else replaces sessio
-^k     end a running session idle over 48h; ^k again to confirm
+^k     end idle >48h; confirm with ^k. Background: use claude agents
 ? esc  this help · esc leaves ^f text search, otherwise quits · ^c quits
 
-process    ◆ waiting  stopped on a question or permission prompt: your move
-           ◉ running  a claude is attached, busy or idle (preview: pid · tty)
+process    ◆ waiting  question or permission prompt; background: see the reason
+           ◉ running  attached claude or background job (↵: claude agents)
            stale      running but idle for over 48h; ^k can end it
-transcript ● ○        written in the last 5 min / 24 h; not running
-unfinished ▶          your prompt got no reply · its recap says your move ·
-                      Claude asked or proposed next (for 3 days) · uncommitted
-                      changes in its folder (git WIP, newest session there)
-agent      copilot    a GitHub Copilot CLI session: no ^r, no ^k
+transcript ● ○        written in last 5 min / 24 h · ✦ new reply since preview
+unfinished ▶          no reply · recap says your move · uncommitted changes
+                      Claude asked or proposed next (for 3 days)
+agent      copilot/codex/agy agy: summary only, untitled → ⚙ · no live/^r/^t/^k
+Recorded model · host last pulled ≠ transcript age · missing? sessions doctor
 === 50x12 ===
 sessio — keys and marks · any key closes
-↑ ↓    switch project · ← → move session selectio…
-type   filter the newest 300 by name/project/prom…
-^f     full-text search of every transcript on di…
-^a     archive / unarchive (a session you work in…
-^r     reply without opening, one turn (Claude on…
-^t     follow a running session's tail, read-only…
+↑ ↓    project/⚙ helpers · ← → session · sessions…
+type   newest 300 + pins: alias/title/project/pro…
+^f     search transcripts + agy summaries · ^w ⌥⌫…
+^a     archive / unarchive; keeps ★ pinned · CLI:…
+^r     reply once to Claude; failed draft kept ·…
+^t     follow running Claude; any move stops · se…
 ⇥ ^e   give the latest reply more room / less · P…
-^g     GitHub issues for the session's repo (need…
-↵      resume here. Running (◉ ◆): under Ghostty,…
-       by tty; otherwise says its pid · tty. ↵ ag…
+^g     GitHub issues (gh; ↵ opens one) · sessions…
+↵      resume here. Running: try its Ghostty tty…
+       otherwise says its pid · tty. ↵ again open…
 … a taller window shows the rest · any key closes
 === 49x12 ===
 sessio — keys and marks · any key closes
-↑ ↓    switch project · ← → move session selecti…
-type   filter the newest 300 by name/project/pro…
-^f     full-text search of every transcript on d…
-^a     archive / unarchive (a session you work i…
-^r     reply without opening, one turn (Claude o…
-^t     follow a running session's tail, read-onl…
+↑ ↓    project/⚙ helpers · ← → session · session…
+type   newest 300 + pins: alias/title/project/pr…
+^f     search transcripts + agy summaries · ^w ⌥…
+^a     archive / unarchive; keeps ★ pinned · CLI…
+^r     reply once to Claude; failed draft kept ·…
+^t     follow running Claude; any move stops · s…
 ⇥ ^e   give the latest reply more room / less ·…
-^g     GitHub issues for the session's repo (nee…
-↵      resume here. Running (◉ ◆): under Ghostty…
-       by tty; otherwise says its pid · tty. ↵ a…
+^g     GitHub issues (gh; ↵ opens one) · session…
+↵      resume here. Running: try its Ghostty tty…
+       otherwise says its pid · tty. ↵ again ope…
 … a taller window shows the rest · any key closes
 === 80x11 ===
 sessio — keys and marks · any key closes
-↑ ↓    switch project · ← → move session selection (→ reveals more)
-type   filter the newest 300 by name/project/prompt · ^w ⌥⌫ word · ^u ⌘⌫ all
-^f     full-text search of every transcript on disk, past the newest 300 too
-^a     archive / unarchive (a session you work in again comes back)
-^r     reply without opening, one turn (Claude only); failed text is kept
-^t     follow a running session's tail, read-only; any move stops
+↑ ↓    project/⚙ helpers · ← → session · sessions name <ref> "label" or --clear
+type   newest 300 + pins: alias/title/project/prompt/branch/cwd/source/exact ref
+^f     search transcripts + agy summaries · ^w ⌥⌫ drop word · ^u ⌘⌫ clear query
+^a     archive / unarchive; keeps ★ pinned · CLI: pin/unpin <ref>, ls --pinned
+^r     reply once to Claude; failed draft kept · CLI: sessions reply --json
+^t     follow running Claude; any move stops · sessions tail <ref> reads once
 ⇥ ^e   give the latest reply more room / less · PgUp PgDn scroll it
-^g     GitHub issues for the session's repo (needs gh; ↵ opens one)
-↵      resume here. Running (◉ ◆): under Ghostty, switches to its terminal
+^g     GitHub issues (gh; ↵ opens one) · sessions ls --repo spans worktrees
+↵      resume here. Running: try its Ghostty tty or same-session Rex pane;
 … a taller window shows the rest · any key closes

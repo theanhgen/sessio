@@ -2,7 +2,7 @@
  projects  │ ◆ 1 waiting on you · ? help
  ⌂ everyt… │ 🔍 kubernetes▏  search in text · all sessions…
  ⏸ open    │   no session's text contains "kubernetes"
- ◆ waiting │   searched every Claude and Copilot transcript…
+ ◆ waiting │   searched every transcript in the selected se…
  ╌╌╌╌╌╌╌╌  │   esc goes back to filtering · edit the query…
  web-app   │
  api       │
@@ -21,7 +21,7 @@
  projects  │ type · ◆ 1 waiting on you · ? help · esc back-to-filter
  ⌂ everyt… │ 🔍 kubernetes▏  search in text · all sessions · no text matches
  ⏸ open    │   no session's text contains "kubernetes"
- ◆ waiting │   searched every Claude and Copilot transcript on disk
+ ◆ waiting │   searched every transcript in the selected session stores
  ╌╌╌╌╌╌╌╌  │   esc goes back to filtering · edit the query and ^f again
  web-app   │
  api       │
@@ -46,7 +46,7 @@
  ↑↓ projects 24h all  │ type · ◆ 1 waiting on you · ? help · esc back-to-filter
  ⌂ everything  6   7  │ 🔍 kubernetes▏  search in text · all sessions · no text matches
  ⏸ open        2   3  │   no session's text contains "kubernetes"
- ◆ waiting     1   1  │   searched every Claude and Copilot transcript on disk
+ ◆ waiting     1   1  │   searched every transcript in the selected session stores
  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │   esc goes back to filtering · edit the query and ^f again
  web-app       2   2  │
  api           2   2  │
@@ -73,7 +73,7 @@
  ↑↓ projects  24h all  │ type · ^f search-in-text · ◆ 1 waiting on you · ? help · esc back-to-filter · live
  ⌂ everything   6   7  │ 🔍 kubernetes▏  search in text · all sessions · no text matches
  ⏸ open         2   3  │   no session's text contains "kubernetes"
- ◆ waiting      1   1  │   searched every Claude and Copilot transcript on disk
+ ◆ waiting      1   1  │   searched every transcript in the selected session stores
  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │   esc goes back to filtering · edit the query and ^f again
  web-app        2   2  │
  api            2   2  │
@@ -114,7 +114,7 @@
  projects  │ ◆ 1 waiting on you · ? help
  ⌂ everyt… │ 🔍 kubernetes▏  search in text · all…
  ⏸ open    │   no session's text contains "kubern…
- ◆ waiting │   searched every Claude and Copilot…
+ ◆ waiting │   searched every transcript in the s…
  ╌╌╌╌╌╌╌╌  │   esc goes back to filtering · edit…
  web-app   │
  api       │

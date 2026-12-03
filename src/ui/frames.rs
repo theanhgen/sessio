@@ -12,12 +12,15 @@
 //! ```
 //!
 //! Nothing here touches the machine it runs on. The clock is pinned (`model::TEST_NOW`), and so
-//! are ripgrep, Ghostty and the `gh` issues answer (`pin::Env`). The sessions are built in memory:
-//! no transcript is read, and no `claude`, `copilot`, `rg`, `gh` or browser is started.
+//! are ripgrep, Ghostty and the `gh` issues answer (`pin::Env`). Sessions are synthetic; only the
+//! late-rename scene reads a fixture transcript. No `claude`, `copilot`, `rg`, `gh` or browser runs.
 
 use super::*;
 use crate::issues::{Issue, Status};
 use crate::parse::{OpenReason, Usage};
+
+#[path = "../../tests/support/late_rename.rs"]
+mod late_rename;
 
 /// The pinned clock: 2026-08-29, the demo's.
 const NOW: i64 = 1_788_000_000_000;
@@ -65,26 +68,35 @@ fn item(n: usize, s: &S) -> Item {
     });
     let recap = s.recap.map(str::to_string);
     Item {
+        background: None,
         id: format!("{n:04}aaaa-0000-4000-8000-00000000000{}", n % 10),
+        model: (s.source == Source::Copilot).then(|| "sample-model".into()),
+        host_pulled_at: None,
         key: format!("key{n}"),
         file: PathBuf::from("/nonexistent/sessio-frames.jsonl"),
         mtime: NOW - s.ago_min * 60_000,
         size: 8_000 + n as u64 * 5_300,
         dir: s.project.into(),
         source: s.source,
+        helper_via: None,
+        rollout: None,
         first: Some(s.first.into()),
         first_ts: None,
         // Never a real folder: `^g` and git must have nothing to ask about.
         cwd: Some(format!("/nonexistent/code/{}", s.project)),
         branch: Some(if n.is_multiple_of(2) { "main" } else { "feat/limiter" }.into()),
-        custom: None,
-        ai: Some(s.name.into()),
+        custom: (s.source == Source::Codex).then(|| s.name.into()),
+        ai: (s.source != Source::Codex).then(|| s.name.into()),
+        tail_named: false,
         open: s.open.is_some(),
         open_reason: s.open,
         recap: recap.clone(),
         recap_ts: None,
         title: Some(s.name.into()),
         name: s.name.into(),
+        alias: None,
+        pinned: false,
+        replies: Default::default(),
         project: s.project.into(),
         hay: format!("{} {} {}", s.name, s.project, s.first).to_lowercase(),
         detail: Some(Detail {
@@ -131,12 +143,14 @@ fn app_of(sessions: &[S]) -> App {
         issue_cur: 0,
         reply_top: None,
         reply_view: None,
+        displayed: None,
         tx,
     };
     // Every detail is already read, as a refresh would find it cached.
     for it in &app.items {
         if let Some(d) = &it.detail {
-            app.details.insert(it.key.clone(), (it.mtime, d.clone()));
+            app.details
+                .insert(it.key.clone(), (detail_stamp(it), d.clone()));
         }
     }
     app.tabs = app.tabs_now();
@@ -227,7 +241,7 @@ fn standard() -> App {
     let (w, b, a) = (app.items[0].clone(), app.items[2].clone(), app.items[7].clone());
     app.live.insert(w.id, live(4242, "ttys009", "waiting", "input needed"));
     app.live.insert(b.id, live(5120, "ttys004", "busy", ""));
-    app.archive.toggle(&a.key, &a.id);
+    app.archive.toggle(&a.key, a.legacy_archive_id());
     app.tabs = app.tabs_now();
     app
 }
@@ -255,14 +269,75 @@ type Scene = fn(usize, usize) -> App;
 /// Every scene, by the file its frames are kept in.
 fn scenes() -> Vec<(&'static str, Scene)> {
     vec![
+        ("late-rename", |_, _| {
+            static RENAMED: std::sync::OnceLock<Item> = std::sync::OnceLock::new();
+            let it = RENAMED.get_or_init(|| {
+                let root = std::env::temp_dir()
+                    .join(format!("sessio-frames-rename-{}", std::process::id()));
+                std::fs::create_dir(&root).unwrap();
+                late_rename::write(&root, "dddd4444-0000-4000-8000-000000000004");
+                let mut rows = discover::scan(&root);
+                rows[0].mtime = NOW - 60_000;
+                let mut items =
+                    model::load_settled(&rows, &[], &Default::default(), &Default::default());
+                std::fs::remove_dir_all(root).unwrap();
+                items.pop().unwrap()
+            });
+            let mut app = app_of(&[]);
+            app.items.push(it.clone());
+            app.tabs = app.tabs_now();
+            app
+        }),
         ("normal", |_, _| {
             let mut app = standard();
             select_session(&mut app, "dark mode tokens");
             app
         }),
+        ("new-reply", |_, _| {
+            let mut app = standard();
+            app.items[1].replies = model::Replies {
+                seen: Some(12),
+                reply_end: 44,
+            };
+            app
+        }),
+        ("alias", |_, _| {
+            let mut app = standard();
+            app.items[0].alias = Some("ログイン修正".into());
+            app.items[0].rebuild_hay();
+            app.q = "redirect".into(); // find the alias by its native title
+            app.requery();
+            app
+        }),
+        ("pinned", |_, _| {
+            let mut app = standard();
+            app.items[0].pinned = true;
+            app.items[4].pinned = true;
+            app.rebuild_tabs();
+            select_tab(&mut app, PINNED_TAB);
+            app
+        }),
         ("waiting", |_, _| {
             let mut app = standard();
             select_tab(&mut app, WAITING_TAB);
+            app
+        }),
+        ("background-blocked", |_, _| {
+            let mut app = app_of(&[S::new("sample", "check release tests", 20)]);
+            app.items[0].background = Some(crate::jobs::Background {
+                state: "blocked".into(),
+                waiting_for: Some("Which test suite?".into()),
+            });
+            app.rebuild_tabs();
+            select_tab(&mut app, WAITING_TAB);
+            app
+        }),
+        ("background-failed", |_, _| {
+            let mut app = app_of(&[S::new("sample", "check release tests", 20)]);
+            app.items[0].background = Some(crate::jobs::Background {
+                state: "failed".into(),
+                waiting_for: None,
+            });
             app
         }),
         ("running", |_, _| {
@@ -360,7 +435,7 @@ fn scenes() -> Vec<(&'static str, Scene)> {
         ("sending", |_, _| {
             let mut app = standard();
             select_session(&mut app, "dark mode tokens");
-            let id = app.items[app.selected().unwrap()].id.clone();
+            let id = app.items[app.selected().unwrap()].reference();
             let _job = app.start_sending(&id, "run the tests again").expect("sends");
             app
         }),
@@ -369,7 +444,7 @@ fn scenes() -> Vec<(&'static str, Scene)> {
             select_session(&mut app, "dark mode tokens");
             let (key, id) = {
                 let it = &app.items[app.selected().unwrap()];
-                (it.key.clone(), it.id.clone())
+                (it.key.clone(), it.reference())
             };
             let job = app.start_sending(&id, "run the migration").expect("sends");
             app.on_replied(&key, &id, &job.title, job.body, false, "Error: API overloaded, try again later");
@@ -390,10 +465,26 @@ fn scenes() -> Vec<(&'static str, Scene)> {
                 name: it.name.clone(),
                 file: it.file.clone(),
                 entries: Some(vec![
-                    Entry { who: Who::You, text: "go ahead with the write-behind part".into() },
-                    Entry { who: Who::Claude, text: "Starting on the queue and its flush.".into() },
-                    Entry { who: Who::Tool, text: "Read, Edit, Bash".into() },
-                    Entry { who: Who::Claude, text: "The queue is in; the flush on shutdown is next.".into() },
+                    Entry {
+                        who: Who::You,
+                        at: None,
+                        text: "go ahead with the write-behind part".into(),
+                    },
+                    Entry {
+                        who: Who::Assistant,
+                        at: None,
+                        text: "Starting on the queue and its flush.".into(),
+                    },
+                    Entry {
+                        who: Who::Tool,
+                        at: None,
+                        text: "Read ×2 · Edit · Bash".into(),
+                    },
+                    Entry {
+                        who: Who::Assistant,
+                        at: None,
+                        text: "The queue is in; the flush on shutdown is next.".into(),
+                    },
                 ]),
                 ended: false,
             });
@@ -412,6 +503,47 @@ fn scenes() -> Vec<(&'static str, Scene)> {
             let mut app = standard();
             select_session(&mut app, "triage flaky CI job");
             app.begin_reply(); // refused: reply is Claude-only
+            app
+        }),
+        ("codex", |_, _| {
+            let mut app = app_of(&[
+                S {
+                    source: Source::Codex,
+                    first: "Check the sample catalog",
+                    last: "Compare the two indexes",
+                    recap: None,
+                    reply: "Both indexes contain the same entries.".into(),
+                    count: 2,
+                    ..S::new("catalog", "Compare sample indexes", 12)
+                },
+                S {
+                    source: Source::Codex,
+                    recap: None,
+                    ..S::new("catalog", "Review samples", 20)
+                },
+            ]);
+            app.items[0].helper_via = Some("claude");
+            app.rebuild_tabs();
+            select_tab(&mut app, HELPERS_TAB);
+            app
+        }),
+        ("agy", |_, _| {
+            let mut app = app_of(&[S {
+                source: Source::Agy,
+                recap: None,
+                ..S::new("catalog", "Untitled agy conversation", 12)
+            }]);
+            let it = &mut app.items[0];
+            it.title = None;
+            it.ai = None;
+            it.first = None;
+            it.branch = None;
+            it.detail = Some(Detail {
+                summary: Some("Two entries still need a sample.".into()),
+                ..Default::default()
+            });
+            app.rebuild_tabs();
+            select_tab(&mut app, HELPERS_TAB);
             app
         }),
         ("unicode", |_, _| {
@@ -456,7 +588,7 @@ fn scenes() -> Vec<(&'static str, Scene)> {
             let mut app = standard();
             // A reply on its way to one session…
             select_session(&mut app, "dark mode tokens");
-            let id = app.items[app.selected().unwrap()].id.clone();
+            let id = app.items[app.selected().unwrap()].reference();
             let _job = app.start_sending(&id, "run the tests again").expect("sends");
             // …a composer open on another…
             select_session(&mut app, "ship the release workflow");

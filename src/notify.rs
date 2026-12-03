@@ -8,6 +8,8 @@
 //! [`post`] touches the system, and only the terminal build has it.
 
 use crate::live::LiveMap;
+use crate::model::Item;
+use std::collections::HashMap;
 
 /// Longest session title a notification carries, in characters.
 pub const TITLE_MAX: usize = 60;
@@ -17,14 +19,42 @@ pub const TITLE_MAX: usize = 60;
 ///
 /// A session still waiting from the last snapshot is not in here, so one wait is one notification
 /// however many refreshes it lasts. One that stops waiting and later waits again is in here again.
-pub fn newly_waiting(prev: &LiveMap, now: &LiveMap) -> Vec<String> {
+pub fn newly_waiting(prev: &Waits, now: &Waits) -> Vec<String> {
     let mut ids: Vec<String> = now
-        .iter()
-        .filter(|(id, l)| l.needs_you() && !prev.get(*id).is_some_and(crate::live::Live::needs_you))
-        .map(|(id, _)| id.clone())
+        .keys()
+        .filter(|id| !prev.contains_key(**id))
+        .map(|&id| id.to_owned())
         .collect();
     ids.sort();
     ids
+}
+
+/// Session -> (reason, optional terminal to focus). Keep registry waits outside the browse cap,
+/// but let a matched job speak for its own session, even when it no longer reports a wait.
+pub type Waits<'a> = HashMap<&'a str, (&'a str, Option<&'a str>)>;
+
+pub fn waits<'a>(items: &'a [Item], live: &'a LiveMap) -> Waits<'a> {
+    let mut waits: Waits = live
+        .iter()
+        .filter(|(_, l)| l.needs_you())
+        .map(|(id, l)| {
+            (
+                id.as_str(),
+                (
+                    l.waiting_for.as_str(),
+                    (!l.tty.is_empty()).then_some(l.tty.as_str()),
+                ),
+            )
+        })
+        .collect();
+    for it in items.iter().filter(|it| it.background.is_some()) {
+        if let Some(reason) = it.waiting_for(live) {
+            waits.insert(&it.id, (reason, None));
+        } else {
+            waits.remove(it.id.as_str());
+        }
+    }
+    waits
 }
 
 /// Whether notifications are on. They are unless `SESSIO_NOTIFY=0`.
@@ -168,7 +198,13 @@ mod tests {
     }
 
     fn map(rows: &[(&str, &str)]) -> LiveMap {
-        rows.iter().map(|(id, s)| (id.to_string(), live(s))).collect()
+        rows.iter()
+            .map(|(id, s)| (id.to_string(), live(s)))
+            .collect()
+    }
+
+    fn newly_waiting(prev: &LiveMap, now: &LiveMap) -> Vec<String> {
+        super::newly_waiting(&waits(&[], prev), &waits(&[], now))
     }
 
     #[test]

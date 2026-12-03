@@ -72,7 +72,7 @@
 === 160x40 ===
  ↑↓ projects  24h all  │ ↑↓ issue · ↵ open in browser · ←→ session · ^g esc back
  ⌂ everything   6   7  │ 🔍 ▏  type to filter
- ⏸ open         2   3  │ 2/7 ◆fix login…│●▶add rate limiting to auth routes│◉refactor the…│○▶ship the…│○dark mode…│○copilot triage flaky…│▶write onboarding…│
+ ⏸ open         2   3  │ 2/7 ◆fix login…│●▶add rate limiting to auth routes│◉refactor the…│○▶ship the…│○dark mode…│ +2›
  ◆ waiting      1   1  │ ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │ ⚑ acme/api · 3 open                                                                                                      fetched 1m ago
  web-app        2   2  │ ▸ #42  rate limiter ignores X-Forwarded-For                                                                                   bug    3h

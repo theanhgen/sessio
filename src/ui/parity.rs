@@ -38,10 +38,12 @@ fn event(name: &str) -> KeyEvent {
 }
 
 fn text(app: &mut App, cols: usize, rows: usize) -> Vec<String> {
-    frame_lines(app, cols, rows)
+    let rows = frame_lines(app, cols, rows)
         .into_iter()
         .map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect::<String>())
-        .collect()
+        .collect();
+    app.acknowledge_displayed(|_, _, _| Ok(()));
+    rows
 }
 
 /// The two handlers side by side, on identical apps.
@@ -128,6 +130,17 @@ fn navigation_reads_the_same() {
 }
 
 #[test]
+fn reading_the_marked_reply_clears_only_its_marker() {
+    each_size(|p| {
+        assert!(p.term.items[1].replies.new_reply());
+        p.keys(&["ArrowRight"]);
+        assert!(!p.page.items[1].replies.new_reply());
+        assert!(!p.term.items[1].replies.new_reply());
+        assert!(p.term.items[1].open);
+    });
+}
+
+#[test]
 fn any_key_closes_help_and_does_nothing_else() {
     each_size(|p| {
         for k in ["x", "ArrowDown", "ArrowRight", "Escape", "Enter", "^r", "^a", "PageDown", "?"] {
@@ -206,8 +219,47 @@ fn the_composer_owns_the_keyboard_on_both() {
         assert!(p.term.draft.is_none() && p.page.draft.is_none());
         p.keys(&["^r", "Enter"]); // an empty composer sends nothing
         p.keys(&["^r", "o", "k"]);
-        let id = p.term.draft.as_ref().unwrap().0.clone();
-        p.differs("Enter", Step::Send { id, body: "ok".into() });
+        let reference = p.term.draft.as_ref().unwrap().0.clone();
+        p.differs(
+            "Enter",
+            Step::Send {
+                reference,
+                body: "ok".into(),
+            },
+        );
+    });
+}
+
+#[test]
+fn arrows_browse_pins_and_archive_only_hides_them() {
+    each_size(|p| {
+        let pins = p
+            .term
+            .tabs
+            .iter()
+            .position(|tab| tab == PINNED_TAB)
+            .unwrap();
+        for _ in 0..pins {
+            p.keys(&["ArrowDown"]);
+        }
+        let i = p.term.selected().unwrap();
+        assert!(p.term.items[i].pinned);
+        assert_eq!(p.term.view(), [i]);
+        p.keys(&["^a"]);
+        assert!(p.term.items[i].pinned && p.term.archived(&p.term.items[i]));
+        assert!(!p.term.tabs.iter().any(|tab| tab == PINNED_TAB));
+        let archived = p
+            .term
+            .tabs
+            .iter()
+            .position(|tab| tab == ARCHIVED_TAB)
+            .unwrap();
+        for _ in p.term.p_idx..archived {
+            p.keys(&["ArrowDown"]);
+        }
+        assert_eq!(p.term.selected(), Some(i));
+        p.keys(&["^a"]);
+        assert!(p.term.in_tab(PINNED_TAB, &p.term.items[i], false));
     });
 }
 
@@ -218,6 +270,31 @@ fn archive_reads_the_same_both_ways() {
         p.keys(&["ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown"]);
         p.keys(&["ArrowUp", "ArrowUp", "ArrowUp", "ArrowUp", "ArrowUp", "ArrowUp"]);
         p.keys(&["ArrowUp", "^a", "ArrowDown"]);
+    });
+}
+
+#[test]
+fn background_actions_refuse_without_arming_or_launching() {
+    each_size(|p| {
+        for app in [&mut p.page, &mut p.term] {
+            let i = app.selected().unwrap();
+            app.items[i].background = Some(crate::jobs::Background {
+                state: "blocked".into(),
+                waiting_for: Some("Which sample?".into()),
+            });
+        }
+        for key in ["Enter", "Enter", "^o", "^r", "^k", "^k"] {
+            p.keys(&[key]);
+            let reason = if key == "^k" {
+                crate::jobs::MANAGED
+            } else {
+                crate::jobs::OPEN
+            };
+            assert!(p.term.flash.contains(reason), "{key}: {}", p.term.flash);
+            assert!(
+                p.term.confirm.is_none() && p.term.kill_confirm.is_none() && p.term.draft.is_none()
+            );
+        }
     });
 }
 

@@ -30,7 +30,10 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::discover::Source;
 use crate::md::md_lines;
-use crate::model::{self, Item, ACTIVE_MS, ALL_TAB, ARCHIVED_TAB, OPEN_TAB, RECENT_MS, WAITING_TAB};
+use crate::model::{
+    self, Item, ACTIVE_MS, ALL_TAB, ARCHIVED_TAB, HELPERS_TAB, OPEN_TAB, PINNED_TAB, RECENT_MS,
+    WAITING_TAB,
+};
 use crate::parse::{Detail, Entry, Who};
 use crate::safety::sanitize;
 use crate::store::Archive;
@@ -73,14 +76,35 @@ const MARKERS: usize = 12;
 /// preview can bottom-anchor on whole entries rather than run out of them.
 const FOLLOW_ENTRIES: usize = 40;
 
+type DetailStamp = (PathBuf, i64, u64);
+
+fn detail_stamp(it: &Item) -> DetailStamp {
+    (it.file.clone(), it.mtime, it.size)
+}
+
 enum Msg {
     Items(Vec<Item>, crate::live::LiveMap),
-    Detail { key: String, mtime: i64, detail: Box<Detail> },
-    Search { gen: u64, query: String, files: Result<HashSet<PathBuf>, String> },
-    /// A headless reply came back (or failed). `key` and `id` identify the session it belongs to,
+    Detail {
+        key: String,
+        stamp: DetailStamp,
+        detail: Box<Detail>,
+    },
+    Search {
+        gen: u64,
+        query: String,
+        files: Result<HashSet<PathBuf>, String>,
+    },
+    /// A headless reply came back (or failed). `key` identifies the file and `reference` the session,
     /// `title` is how it was named when it was sent (the feedback names it even if you have moved
     /// on, or the list has refreshed), `body` is what was sent, kept if it failed.
-    Replied { key: String, id: String, title: String, body: String, ok: bool, text: String },
+    Replied {
+        key: String,
+        reference: String,
+        title: String,
+        body: String,
+        ok: bool,
+        text: String,
+    },
     /// A `^k` finished: what happened to the process, ready to flash.
     Ended(Tone, String),
     /// A fresh read of the followed session's tail.
@@ -97,7 +121,7 @@ struct Follow {
     file: PathBuf,
     /// `None` until the first read lands.
     entries: Option<Vec<Entry>>,
-    /// The session stopped running while it was followed. The tail stays on screen.
+    /// There is no longer evidence of a running session. The last tail stays on screen.
     ended: bool,
 }
 
@@ -128,7 +152,7 @@ enum QueryState {
     NoSessions,
     /// Browsing a tab with no query.
     Browse,
-    /// Filtering the tab by title, project and first prompt.
+    /// Filtering the selected tab by session metadata.
     Filter { n: usize, fuzzy: bool },
     /// `^f` is running.
     Searching,
@@ -159,7 +183,7 @@ struct App {
     /// started under and is dropped unless it still matches, so a slow search can never overwrite
     /// a query typed after it.
     search_gen: u64,
-    details: HashMap<String, (i64, Detail)>,
+    details: HashMap<String, (DetailStamp, Detail)>,
     detail_inflight: HashSet<String>,
     /// Sessions with a `claude` process attached right now, by session id.
     live: crate::live::LiveMap,
@@ -170,10 +194,10 @@ struct App {
     /// ends it only while both still match.
     kill_confirm: Option<(String, i32)>,
     /// The reply being typed, and the session it is addressed to. `None` when not replying.
-    draft: Option<(String, String)>, // (session id, text)
-    /// Sessions with a headless reply in flight, by id, and the text on its way.
+    draft: Option<(String, String)>, // (qualified ref, text)
+    /// Sessions with a headless reply in flight, by qualified ref, and the text on its way.
     sending: HashMap<String, String>,
-    /// Replies that failed, by session id: the text you wrote and why it failed. Kept until you
+    /// Replies that failed, by qualified ref: the text you wrote and why it failed. Kept until you
     /// reopen `^r` on that session (which restores it) and send or discard it — never resent on
     /// its own.
     failed: HashMap<String, (String, String)>,
@@ -190,10 +214,32 @@ struct App {
     reply_top: Option<(String, usize)>,
     /// The reply's window in the frame last drawn, when the reply is taller than it.
     reply_view: Option<ReplyView>,
+    /// Full-read snapshot whose reply (or confirmed absence) was visible in the last frame.
+    displayed: Option<(usize, u64)>,
     tx: Sender<Msg>,
 }
 
 impl App {
+    fn acknowledge_displayed(
+        &mut self,
+        save: impl FnOnce(&str, &std::path::Path, u64) -> io::Result<()>,
+    ) {
+        let Some((i, through)) = self.displayed.take() else {
+            return;
+        };
+        let it = &mut self.items[i];
+        if discover::host().is_some() || it.replies.seen.is_some_and(|old| through <= old) {
+            return;
+        }
+        it.replies.seen = Some(through);
+        if let Err(e) = save(&it.reference(), &it.file, through) {
+            self.say(
+                Tone::Warning,
+                format!("could not save last-seen reply: {e}"),
+            );
+        }
+    }
+
     /// Say something back about the key just pressed, and keep saying it long enough to be read.
     /// `tone` picks its colour and, for an error, its `✗`: see `theme::Tone`.
     fn say(&mut self, tone: Tone, msg: String) {
@@ -234,11 +280,17 @@ impl App {
         }
     }
 
-    /// How feedback names the session with this id (see `target`), even once it is off screen.
-    fn target_of(&self, id: &str) -> String {
-        match self.items.iter().find(|it| it.id == id) {
+    fn item_for_ref(&self, reference: &str) -> Option<&Item> {
+        let (source, id) = reference.split_once(':')?;
+        self.items
+            .iter()
+            .find(|it| it.source.as_str() == source && it.id == id)
+    }
+
+    fn target_of(&self, reference: &str) -> String {
+        match self.item_for_ref(reference) {
             Some(it) => target(it.display_name()),
-            None => format!("\"{}\"", id.chars().take(8).collect::<String>()),
+            None => target(reference),
         }
     }
 
@@ -246,11 +298,12 @@ impl App {
     /// the selection moves off it — and how to undo it from where it went.
     fn toggle_archive(&mut self) {
         let Some(i) = self.selected() else { return };
-        let (key, id) = (self.items[i].key.clone(), self.items[i].id.clone());
-        let who = target(self.items[i].display_name());
+        let it = &self.items[i];
+        let who = target(it.display_name());
+        let helper = it.is_helper();
         self.follow = None; // the selection is about to move out from under the pin
-        self.archive.toggle(&key, &id);
-        let archived = self.archive.contains(&key, &id);
+        self.archive.toggle(&it.key, it.legacy_archive_id());
+        let archived = self.archived(it);
         self.rebuild_tabs();
         let len = self.view().len();
         self.cur = self.cur.min(len.saturating_sub(1));
@@ -260,35 +313,52 @@ impl App {
                 Tone::Success,
                 format!("{ARCHIVED_TAB} {who} · to restore it: ↑↓ to {ARCHIVED_TAB}, then ^a"),
             );
+        } else if helper {
+            self.say(
+                Tone::Success,
+                format!("↩ unarchived {who} · back in {HELPERS_TAB}"),
+            );
         } else {
             self.say(Tone::Success, format!("↩ unarchived {who} · back in its project and {ALL_TAB}"));
         }
     }
 
     fn archived(&self, it: &Item) -> bool {
-        self.archive.contains(&it.key, &it.id)
+        self.archive.contains(&it.key, it.legacy_archive_id())
     }
 
     /// Whether `it` belongs under `tab`, before any query. The one definition the list and the
     /// panel's counts share, so a count can never disagree with what the tab shows.
-    fn in_tab(&self, tab: &str, it: &Item) -> bool {
-        if tab == ARCHIVED_TAB {
-            return self.archived(it);
+    fn in_tab(&self, tab: &str, it: &Item, include_helpers: bool) -> bool {
+        if self.archived(it) {
+            return tab == ARCHIVED_TAB;
         }
-        let in_tab = match tab {
+        if tab == PINNED_TAB {
+            return it.pinned;
+        }
+        if tab == HELPERS_TAB {
+            return it.is_helper();
+        }
+        if it.is_helper() && !include_helpers {
+            return false;
+        }
+        match tab {
+            ARCHIVED_TAB => false,
             ALL_TAB => true,
             OPEN_TAB => it.open,
             WAITING_TAB => self.is_waiting(it),
             p => it.project == p,
-        };
-        in_tab && !self.archived(it)
+        }
     }
 
     /// Sessions under `tab` touched in the last 24 hours, and all of them.
     fn tab_counts(&self, tab: &str, now: i64) -> (usize, usize) {
-        self.items.iter().filter(|it| self.in_tab(tab, it)).fold((0, 0), |(day, all), it| {
-            (day + usize::from(now - it.mtime < DAY_MS), all + 1)
-        })
+        self.items
+            .iter()
+            .filter(|it| self.in_tab(tab, it, false))
+            .fold((0, 0), |(day, all), it| {
+                (day + usize::from(now - it.mtime < DAY_MS), all + 1)
+            })
     }
 
     /// Indices into `items`, filtered by tab and query, ranked. Port of `view()` at :476.
@@ -299,18 +369,20 @@ impl App {
     /// `view`, and whether the query filtered it by the fuzzy fallback rather than literally.
     fn view_ranked(&self) -> (Vec<usize>, bool) {
         let tab = self.tabs.get(self.p_idx).map(String::as_str).unwrap_or(ALL_TAB);
-        let mut idx: Vec<usize> =
-            (0..self.items.len()).filter(|&i| self.in_tab(tab, &self.items[i])).collect();
+        let mut idx: Vec<usize> = (0..self.items.len())
+            .filter(|&i| {
+                let it = &self.items[i];
+                self.in_tab(tab, it, self.deep.is_some() || it.matches_identity(&self.q))
+            })
+            .collect();
 
         let mut fuzzy = false;
         if let Some(d) = &self.deep {
             idx.retain(|&i| d.keys.contains(&self.items[i].key));
         } else if !self.q.is_empty() {
-            let pairs: Vec<(&str, i64)> =
-                idx.iter().map(|&i| (self.items[i].hay.as_str(), self.items[i].mtime)).collect();
-            let (order, kind) = crate::rank::rank_kind(&pairs, &self.q);
+            let (order, kind) = crate::rank::sessions(&self.items, idx, &self.q);
             fuzzy = kind == crate::rank::Kind::Fuzzy;
-            idx = order.into_iter().map(|p| idx[p]).collect();
+            idx = order;
         }
         (idx, fuzzy)
     }
@@ -418,14 +490,16 @@ impl App {
     /// Lazily full-read the highlighted session for its preview.
     fn ensure_detail(&mut self) {
         let Some(i) = self.selected() else { return };
-        let (key, mtime, file, source) = (
+        if self.items[i].source == Source::Agy {
+            return; // the catalog scan already supplied the whole preview
+        }
+        let (key, stamp, source) = (
             self.items[i].key.clone(),
-            self.items[i].mtime,
-            self.items[i].file.clone(),
+            detail_stamp(&self.items[i]),
             self.items[i].source,
         );
         if let Some((m, d)) = self.details.get(&key) {
-            if *m == mtime {
+            if *m == stamp {
                 let d = d.clone();
                 apply_detail(&mut self.items[i], d);
                 return;
@@ -441,12 +515,16 @@ impl App {
         {
             let tx = self.tx.clone();
             std::thread::spawn(move || {
-                let d = model::read_detail(source, &file);
-                let _ = tx.send(Msg::Detail { key, mtime, detail: Box::new(d) });
+                let d = model::read_detail(source, &stamp.0);
+                let _ = tx.send(Msg::Detail {
+                    key,
+                    stamp,
+                    detail: Box::new(d),
+                });
             });
         }
         #[cfg(target_arch = "wasm32")]
-        let _ = (key, mtime, file, source);
+        let _ = (key, stamp, source);
     }
 
     /// Every edit to the query invalidates the content search and the scroll position.
@@ -469,6 +547,17 @@ impl App {
         match &self.reply_top {
             Some((k, top)) if k == key => *top,
             _ => 0,
+        }
+    }
+
+    fn toggle_expand(&mut self) {
+        if self
+            .selected()
+            .is_some_and(|i| self.items[i].source == Source::Agy)
+        {
+            self.say(Tone::Warning, "summary only · no reply to expand".into());
+        } else {
+            self.expand = !self.expand;
         }
     }
 
@@ -514,74 +603,125 @@ impl App {
 
     /// Open the reply composer on the highlighted session, or say why it cannot be opened.
     fn begin_reply(&mut self) {
+        if self.refuse_background(crate::jobs::OPEN) {
+            return;
+        }
         let Some(i) = self.selected() else { return };
-        let id = self.items[i].id.clone();
+        let reference = self.items[i].reference();
         let who = target(self.items[i].display_name());
         if self.items[i].source != Source::Claude {
             // `claude -p --resume` is the only headless turn there is; Copilot has no equivalent
             // sessio drives.
-            self.say(Tone::Warning, format!("{who} is a Copilot session: ^r is Claude-only · ↵ resumes"));
-        } else if let Some(live) = self.live.get(&id) {
+            let agent = match self.items[i].source {
+                Source::Copilot => "a Copilot",
+                Source::Codex => "a Codex",
+                Source::Agy => "an Antigravity",
+                Source::Claude => unreachable!(),
+            };
+            self.say(
+                Tone::Warning,
+                format!("{who} is {agent} session: ^r is Claude-only · ↵ resumes"),
+            );
+        } else if let Some(live) = self.items[i].live(&self.live) {
             // The guard ↵ already uses: there is no safe way to put text into the stdin of a
             // `claude` someone is sitting in front of.
             let where_ = running_where(live);
             self.say(Tone::Warning, format!("{who} is running ({where_}) — answer it in that terminal"));
-        } else if self.sending.contains_key(&id) {
+        } else if self.sending.contains_key(&reference) {
             self.say(Tone::Warning, format!("still sending to {who} — one reply at a time"));
         } else if !self.reply_ok {
             // Once per run: this spends tokens from a list, with no turn-by-turn to watch.
             self.reply_ok = true;
             self.say(Tone::Warning, format!("^r sends a turn to {who} and spends tokens — ^r again to write it"));
-        } else if let Some((body, _)) = self.failed.get(&id).cloned() {
+        } else if let Some((body, _)) = self.failed.get(&reference).cloned() {
             // A failed reply comes back only when asked for, here, and goes only on ↵.
-            self.draft = Some((id, body));
+            self.draft = Some((reference, body));
             self.say(Tone::Info, format!("your failed reply to {who} is back — ↵ sends it again · esc discards it"));
         } else {
-            self.draft = Some((id, String::new()));
+            self.draft = Some((reference, String::new()));
         }
     }
 
-    /// Mark a reply to `id` as on its way and hand back what the worker needs to send it. `None`
+    /// Mark a reply to `reference` as on its way and hand back what the worker needs to send it. `None`
     /// (and nothing marked) when one is already in flight: one reply at a time per session, so a
     /// second ↵ can never send the same turn twice.
     #[cfg(not(target_arch = "wasm32"))]
-    fn start_sending(&mut self, id: &str, body: &str) -> Option<SendJob> {
-        let i = self.items.iter().position(|it| it.id == id)?;
-        let title = target(self.items[i].display_name());
-        if self.sending.contains_key(id) {
+    fn start_sending(&mut self, reference: &str, body: &str) -> Option<SendJob> {
+        let Some(it) = self.item_for_ref(reference) else {
+            self.say(
+                Tone::Warning,
+                format!("{} is no longer listed — reply not sent", target(reference)),
+            );
+            self.draft = Some((reference.to_string(), body.to_string()));
+            return None;
+        };
+        let title = target(it.display_name());
+        if it.source != Source::Claude {
+            return None;
+        }
+        if it.background.is_some() {
+            self.say(Tone::Warning, format!("{title}: {}", crate::jobs::OPEN));
+            self.draft = Some((reference.to_string(), body.to_string()));
+            return None;
+        }
+        if let Some(live) = it.live(&self.live) {
+            self.say(
+                Tone::Warning,
+                format!(
+                    "{title} is running ({}) — answer it in that terminal",
+                    running_where(live)
+                ),
+            );
+            self.draft = Some((reference.to_string(), body.to_string()));
+            return None;
+        }
+        if self.sending.contains_key(reference) {
             self.say(Tone::Warning, format!("still sending to {title} — one reply at a time"));
             return None;
         }
-        self.failed.remove(id);
-        self.sending.insert(id.to_string(), body.to_string());
-        self.say(Tone::Pending, format!("sending to {title}… · the answer lands in its preview"));
-        Some(SendJob {
-            key: self.items[i].key.clone(),
-            id: id.to_string(),
-            title,
-            cwd: self.items[i].cwd.clone(),
+        let job = SendJob {
+            key: it.key.clone(),
+            id: it.id.clone(),
+            title: title.clone(),
+            cwd: it.cwd.clone(),
             body: body.to_string(),
-        })
+        };
+        self.failed.remove(reference);
+        self.sending.insert(reference.to_string(), body.to_string());
+        self.say(
+            Tone::Pending,
+            format!("sending to {title}… · the answer lands in its preview"),
+        );
+        Some(job)
     }
 
     /// A reply came back. The feedback names the session it was for — you may be looking at
     /// another one by now — and a failure keeps the text for `^r` to bring back. Never resent.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // nothing is sent from the browser
-    fn on_replied(&mut self, key: &str, id: &str, title: &str, body: String, ok: bool, text: &str) {
-        self.sending.remove(id);
+    fn on_replied(
+        &mut self,
+        key: &str,
+        reference: &str,
+        title: &str,
+        body: String,
+        ok: bool,
+        text: &str,
+    ) {
+        self.sending.remove(reference);
         // Force the next draw to re-read the transcript: the reply is in the file now, and the
         // cached detail is one turn out of date.
         self.details.remove(key);
         self.ensure_detail();
         if ok {
-            self.failed.remove(id);
+            self.failed.remove(reference);
             self.report(Tone::Success, format!("↩ {title} replied · {}", first_words(text, 8)));
         } else {
             let mut why = first_words(text, 10);
             if why.is_empty() {
                 why = "claude exited with an error".into();
             }
-            self.failed.insert(id.to_string(), (body, why.clone()));
+            self.failed
+                .insert(reference.to_string(), (body, why.clone()));
             self.report(
                 Tone::Error,
                 format!("reply to {title} failed · {why} · your text is kept: ^r on it to retry"),
@@ -591,13 +731,31 @@ impl App {
 
     /// Whether a `claude` on this session has stopped and wants something from you.
     fn is_waiting(&self, it: &Item) -> bool {
-        self.live.get(&it.id).is_some_and(|l| l.needs_you())
+        it.waiting_for(&self.live).is_some()
+    }
+
+    fn refuse_background(&mut self, reason: &str) -> bool {
+        let Some(it) = self
+            .selected()
+            .map(|i| &self.items[i])
+            .filter(|it| it.background.is_some())
+        else {
+            return false;
+        };
+        let who = target(it.display_name());
+        self.confirm = None;
+        self.kill_confirm = None;
+        self.say(Tone::Warning, format!("{who}: {reason}"));
+        true
     }
 
     /// How many sessions are waiting on you: exactly what the `◆ waiting` tab holds, so the key
     /// bar's count and the panel's never disagree.
     fn waiting_count(&self) -> usize {
-        self.items.iter().filter(|it| self.in_tab(WAITING_TAB, it)).count()
+        self.items
+            .iter()
+            .filter(|it| self.in_tab(WAITING_TAB, it, false))
+            .count()
     }
 
     /// The project panel: `model::tabs_for`, plus a waiting tab right below the open one while any
@@ -623,18 +781,26 @@ impl App {
         let it = &self.items[i];
         let short = target(it.display_name());
         if it.source != Source::Claude {
-            // Neither the running check nor the tail reader knows Copilot's events.
+            // Only Claude has running detection; other sources still have a finite CLI tail.
             self.say(Tone::Warning, format!("{short}: follow is Claude-only"));
             return;
         }
-        if !self.live.contains_key(&it.id) {
-            self.say(Tone::Warning, format!("{short} is not running — nothing to follow"));
+        if !it.is_running(&self.live) {
+            let why = if crate::discover::host().is_some() {
+                format!("{short}: status unknown on a pulled copy")
+            } else {
+                format!("{short} is not running")
+            };
+            self.say(
+                Tone::Warning,
+                format!("{why} — nothing to follow"),
+            );
             return;
         }
         self.follow = Some(Follow {
             key: it.key.clone(),
             id: it.id.clone(),
-            name: it.name.clone(),
+            name: it.display_name().to_owned(),
             file: it.file.clone(),
             entries: None,
             ended: false,
@@ -664,7 +830,11 @@ impl App {
     /// A refresh landed: note whether the followed session is still running.
     fn note_follow_live(&mut self) {
         if let Some(f) = &mut self.follow {
-            f.ended = !self.live.contains_key(&f.id);
+            f.ended = !self
+                .items
+                .iter()
+                .find(|it| it.key == f.key)
+                .is_some_and(|it| it.is_running(&self.live));
         }
     }
 
@@ -712,6 +882,9 @@ impl App {
     /// the pid against a fresh `ps` first and then waits for the process to go.
     #[cfg(not(target_arch = "wasm32"))]
     fn kill_key(&mut self) {
+        if self.refuse_background(crate::jobs::MANAGED) {
+            return;
+        }
         let Some(i) = self.selected() else { return };
         let it = &self.items[i];
         if it.source != Source::Claude {
@@ -721,7 +894,7 @@ impl App {
             return;
         }
         let (id, title) = (it.id.clone(), target(it.display_name()));
-        let live = self.live.get(&id).cloned();
+        let live = it.live(&self.live).cloned();
         let v = crate::kill::verdict(live.as_ref(), it.mtime, model::now_ms());
         if let Some(why) = v.refusal() {
             self.kill_confirm = None;
@@ -734,8 +907,8 @@ impl App {
             self.say(Tone::Warning, format!("can't end {title}: sessio is running inside it"));
             return;
         }
-        if self.kill_confirm.as_ref() != Some(&(id.clone(), live.pid)) {
-            self.kill_confirm = Some((id, live.pid));
+        if self.kill_confirm.as_ref() != Some(&(it.reference(), live.pid)) {
+            self.kill_confirm = Some((it.reference(), live.pid));
             let mut at = format!("pid {}", live.pid);
             if !live.tty.is_empty() {
                 at.push_str(&format!(" · {}", live.tty));
@@ -772,13 +945,21 @@ impl App {
     }
 }
 
-/// Detail overrides the head-derived title once it lands, as in `ensureDetail` at :500.
+/// A full read at the current mtime can refine the title from the list.
 fn apply_detail(it: &mut Item, d: Detail) {
+    if let Some(model) = &d.model {
+        it.model = Some(model.clone());
+    }
     if d.custom.is_some() || d.ai.is_some() {
         let t = d.custom.clone().or_else(|| d.ai.clone());
         if let Some(t) = t {
             it.title = Some(t.clone());
-            it.name = t;
+            if it.name != t {
+                // Keep the list matches (and their rank) while someone is reading a result.
+                it.hay.push(' ');
+                it.hay.push_str(&t.to_lowercase());
+                it.name = t;
+            }
         }
     }
     it.detail = Some(d);
@@ -788,9 +969,29 @@ fn apply_detail(it: &mut Item, d: Detail) {
 pub fn run() -> io::Result<()> {
     let mut archive = Archive::load();
     let items = model::load(&[]);
-    archive.release_reactivated(items.iter().map(|i| (i.key.as_str(), i.id.as_str(), i.mtime)));
+    archive.release_reactivated(
+        items
+            .iter()
+            .map(|i| (i.key.as_str(), i.legacy_archive_id(), i.mtime)),
+    );
     if items.is_empty() {
-        println!("No sessions found.");
+        if let Some(h) = discover::host() {
+            println!("No sessions in the copy from {h}. Refresh it with `sessions pull {h}`.");
+        } else {
+            println!("No readable sessions found. Checked:");
+            for (source, root) in crate::doctor::roots() {
+                if let Some(path) = root {
+                    println!(
+                        "  {}: {}",
+                        source.as_str(),
+                        sanitize(&path.to_string_lossy()).replace('\n', " ")
+                    );
+                }
+            }
+            println!(
+                "Run `sessions doctor` to check these stores, or start a session in your agent."
+            );
+        }
         return Ok(());
     }
     if !std::io::IsTerminal::is_terminal(&io::stdin()) || !std::io::IsTerminal::is_terminal(&io::stdout()) {
@@ -835,9 +1036,11 @@ pub fn run() -> io::Result<()> {
         issue_cur: 0,
         reply_top: None,
         reply_view: None,
+        displayed: None,
         tx: tx.clone(),
     };
 
+    app.rebuild_tabs();
     let mut term = setup()?;
     let result = event_loop(&mut term, &mut app, &rx, &tx);
     restore(&mut term);
@@ -883,6 +1086,7 @@ fn event_loop(
         // The warning and the consent it asks for run out together.
         app.expire_flash(Instant::now());
         term.draw(|f| draw(f, app))?;
+        app.acknowledge_displayed(crate::store::mark_seen);
 
         // Live refresh: rescan every 2s on a worker so input never stalls behind the scan.
         if !refreshing && last_refresh.elapsed() >= REFRESH {
@@ -925,30 +1129,40 @@ fn event_loop(
             match msg {
                 Msg::Items(new_items, live) => {
                     refreshing = false;
-                    announce_waiting(app, &live);
+                    announce_waiting(app, &new_items, &live);
                     app.live = live;
-                    app.note_follow_live();
                     absorb_items(app, new_items);
+                    app.note_follow_live();
                 }
                 Msg::Tail { key, entries } => {
                     if let Some(f) = app.follow.as_mut().filter(|f| f.key == key) {
                         f.entries = Some(entries);
                     }
                 }
-                Msg::Detail { key, mtime, detail } => {
+                Msg::Detail { key, stamp, detail } => {
                     app.detail_inflight.remove(&key);
-                    app.details.insert(key.clone(), (mtime, (*detail).clone()));
-                    if let Some(it) = app.items.iter_mut().find(|i| i.key == key && i.mtime == mtime)
+                    if let Some(it) = app
+                        .items
+                        .iter_mut()
+                        .find(|i| i.key == key && detail_stamp(i) == stamp)
                     {
-                        apply_detail(it, *detail);
+                        apply_detail(it, (*detail).clone());
                     }
+                    app.details.insert(key, (stamp, *detail));
                 }
                 Msg::Search { gen, query, files } => {
                     // A newer query or `^f` supersedes this one: it is dropped, not shown.
                     app.finish_text_search(gen, query, files, model::load);
                 }
-                Msg::Replied { key, id, title, body, ok, text } => {
-                    app.on_replied(&key, &id, &title, body, ok, &text);
+                Msg::Replied {
+                    key,
+                    reference,
+                    title,
+                    body,
+                    ok,
+                    text,
+                } => {
+                    app.on_replied(&key, &reference, &title, body, ok, &text);
                 }
                 Msg::Ended(tone, text) => app.report(tone, text),
             }
@@ -960,29 +1174,32 @@ fn event_loop(
 /// about to replace `app.live` against it. The first snapshot is taken at startup and only ever
 /// plays `prev`, so a session already waiting when sessio opened is not announced.
 #[cfg(not(target_arch = "wasm32"))]
-fn announce_waiting(app: &mut App, live: &crate::live::LiveMap) {
+fn announce_waiting(app: &mut App, items: &[Item], live: &crate::live::LiveMap) {
     use crate::notify;
-    let ids = notify::newly_waiting(&app.live, live);
-    if ids.is_empty() || !notify::enabled() {
+    if !notify::enabled() {
+        return;
+    }
+    let waits = notify::waits(items, live);
+    let ids = notify::newly_waiting(&notify::waits(&app.items, &app.live), &waits);
+    if ids.is_empty() {
         return;
     }
     let waiting: Vec<(String, String)> = ids
         .iter()
         .map(|id| {
-            let title = app
-                .items
+            let title = items
                 .iter()
-                .find(|it| &it.id == id)
+                .find(|it| it.source == Source::Claude && &it.id == id)
                 .map(|it| sanitize(it.display_name()))
                 .unwrap_or_else(|| id.chars().take(8).collect());
-            let why = live.get(id).map(|l| sanitize(&l.waiting_for)).unwrap_or_default();
+            let why = sanitize(waits[id.as_str()].0);
             (title, why)
         })
         .collect();
     if let Some(msg) = notify::message(&waiting) {
         // One session named: a click on the notification brings its window forward.
         let tty = match ids.as_slice() {
-            [id] => live.get(id).map(|l| l.tty.as_str()).filter(|t| !t.is_empty()),
+            [id] => waits[id.as_str()].1,
             _ => None,
         };
         notify::post(&msg, tty);
@@ -1005,8 +1222,19 @@ fn absorb_items(app: &mut App, new_items: Vec<Item>) {
     // live session is written to every few seconds, and blanking it to `reading transcript…` on
     // each write would throw whoever is reading its reply back to the top.
     for it in &mut app.items {
-        if let Some((_, d)) = app.details.get(&it.key) {
-            apply_detail(it, d.clone());
+        if let Some((stamp, cached)) = app.details.get(&it.key).filter(|(s, _)| s.0 == it.file) {
+            let mut d = cached.clone();
+            let stale = *stamp != detail_stamp(it);
+            if stale {
+                d.read_through = None;
+                d.model = None;
+            }
+            if it.tail_named && stale {
+                // Keep the preview, but not its title: the fresh list may have seen a rename.
+                it.detail = Some(d);
+            } else {
+                apply_detail(it, d);
+            }
         }
     }
     // A session you archived but have since worked in again is not one you are done with.
@@ -1015,7 +1243,9 @@ fn absorb_items(app: &mut App, new_items: Vec<Item>) {
     let freed = {
         let (archive, items) = (&mut app.archive, &app.items);
         archive.release_reactivated(
-            items.iter().map(|i| (i.key.as_str(), i.id.as_str(), i.mtime)),
+            items
+                .iter()
+                .map(|i| (i.key.as_str(), i.legacy_archive_id(), i.mtime)),
         )
     };
     if freed > 0 {
@@ -1060,7 +1290,10 @@ enum Step {
     /// `^f` was accepted: run ripgrep for `query` under generation `gen`.
     TextSearch { gen: u64, query: String },
     /// `↵` in the composer, with something to send.
-    Send { id: String, body: String },
+    Send {
+        reference: String,
+        body: String,
+    },
     /// `↵` in the issues list.
     OpenIssue,
 }
@@ -1079,11 +1312,11 @@ fn handle_key(
         Step::TextSearch { gen, query } => {
             let tx = app.tx.clone();
             std::thread::spawn(move || {
-                let files = search::content_search(&query, &search::roots());
+                let files = search::session_text(&query, None);
                 let _ = tx.send(Msg::Search { gen, query, files });
             });
         }
-        Step::Send { id, body } => send_reply(app, &id, &body),
+        Step::Send { reference, body } => send_reply(app, &reference, &body),
         Step::OpenIssue => open_issue(app),
     }
     Ok(Flow::Continue)
@@ -1135,6 +1368,20 @@ fn key_step(app: &mut App, k: KeyEvent) -> Step {
         }
     }
 
+    // A pulled copy is for reading: every key that would act on a session, here or on its
+    // machine, says so instead.
+    if let Some(h) = crate::discover::host() {
+        let acts = match k.code {
+            KeyCode::Enter => true,
+            KeyCode::Char('o' | 'n' | 'r' | 'a' | 'k' | 'g') => ctrl,
+            _ => false,
+        };
+        if acts {
+            app.say(Tone::Warning, format!("@{h} is a read-only copy — act on these sessions on {h}"));
+            return Step::Continue;
+        }
+    }
+
     match k.code {
         KeyCode::Char('g') if ctrl => app.toggle_issues(),
         KeyCode::Char('?') if !ctrl => app.help = true,
@@ -1157,8 +1404,8 @@ fn key_step(app: &mut App, k: KeyEvent) -> Step {
         KeyCode::Char('r') if ctrl => app.begin_reply(),
         KeyCode::Char('t') if ctrl => app.toggle_follow(),
         KeyCode::Char('k') if ctrl => app.kill_key(),
-        KeyCode::Tab => app.expand = !app.expand,
-        KeyCode::Char('e') if ctrl => app.expand = !app.expand,
+        KeyCode::Tab => app.toggle_expand(),
+        KeyCode::Char('e') if ctrl => app.toggle_expand(),
         // The reply scrolls on the page keys, which nothing else here uses: the arrows already
         // mean project and session, and they keep meaning that.
         KeyCode::PageDown => app.scroll_reply(true),
@@ -1190,8 +1437,13 @@ fn key_step(app: &mut App, k: KeyEvent) -> Step {
             app.q.pop();
             app.requery();
         }
-        KeyCode::Enter => return Step::Resume { new_window: false },
-        KeyCode::Char('o') if ctrl => return Step::Resume { new_window: true },
+        _ if is_resume_key(&k) => {
+            if !app.refuse_background(crate::jobs::OPEN) {
+                return Step::Resume {
+                    new_window: k.code != KeyCode::Enter,
+                };
+            }
+        }
         // A fresh `claude` in the highlighted session's folder: ↵'s launch with nothing to
         // resume. `^n` rather than a bare `n` for the reason `^r` is: plain letters filter.
         KeyCode::Char('n') if ctrl => return Step::NewSession,
@@ -1265,7 +1517,10 @@ fn compose_key(app: &mut App, k: KeyEvent, ctrl: bool) -> Step {
             if body.is_empty() {
                 app.say(Tone::Warning, format!("nothing to send to {} — composer closed", app.target_of(&id)));
             } else {
-                return Step::Send { id, body };
+                return Step::Send {
+                    reference: id,
+                    body,
+                };
             }
         }
         KeyCode::Backspace if k.modifiers.contains(KeyModifiers::ALT) => {
@@ -1298,8 +1553,18 @@ fn compose_key(app: &mut App, k: KeyEvent, ctrl: bool) -> Step {
 /// On a worker, always. It takes as long as Claude takes to think, and the TUI still has to
 /// redraw, refresh and respond to keys while it does.
 #[cfg(not(target_arch = "wasm32"))]
-fn send_reply(app: &mut App, id: &str, body: &str) {
-    let Some(SendJob { key, id, title, cwd, body }) = app.start_sending(id, body) else { return };
+fn send_reply(app: &mut App, reference: &str, body: &str) {
+    let Some(SendJob {
+        key,
+        id,
+        title,
+        cwd,
+        body,
+    }) = app.start_sending(reference, body)
+    else {
+        return;
+    };
+    let reference = reference.to_owned();
     let tx = app.tx.clone();
     std::thread::spawn(move || {
         let mut cmd = std::process::Command::new("claude");
@@ -1311,7 +1576,7 @@ fn send_reply(app: &mut App, id: &str, body: &str) {
         let msg = match out {
             Ok(o) if o.status.success() => Msg::Replied {
                 key,
-                id,
+                reference,
                 title,
                 body,
                 ok: true,
@@ -1319,13 +1584,20 @@ fn send_reply(app: &mut App, id: &str, body: &str) {
             },
             Ok(o) => Msg::Replied {
                 key,
-                id,
+                reference,
                 title,
                 body,
                 ok: false,
                 text: crate::safety::sanitize(&String::from_utf8_lossy(&o.stderr)),
             },
-            Err(e) => Msg::Replied { key, id, title, body, ok: false, text: e.to_string() },
+            Err(e) => Msg::Replied {
+                key,
+                reference,
+                title,
+                body,
+                ok: false,
+                text: e.to_string(),
+            },
         };
         let _ = tx.send(msg);
     });
@@ -1525,7 +1797,7 @@ fn resume_selected(
         app.items[i].source,
     );
     let key = if new_window { "^o" } else { "↵" };
-    let who = target(&name);
+    let who = target(app.items[i].display_name());
 
     // Only Ghostty can be asked for a window. Say so rather than quietly doing something else.
     if new_window && !resume::in_ghostty() {
@@ -1536,21 +1808,25 @@ fn resume_selected(
     // Already running? Resuming would point a second `claude` at the same transcript and both
     // would append to it. Go to the session instead — and if we can't find its window, say where
     // it is and make the duplicate an explicit second press of the same key.
-    let running = app.live.get(&id).cloned();
-    let confirmed = app.confirm.as_ref() == Some(&(id.clone(), new_window));
+    let running = app.items[i].live(&app.live).cloned();
+    let reference = app.items[i].reference();
+    let confirmed = app.confirm.as_ref() == Some(&(reference.clone(), new_window));
     if let EnterAction::GoToRunning = enter_action(running.is_some(), confirmed) {
         let live = running.expect("GoToRunning implies a live process");
         let at = running_where(&live);
         // Ghostty can name the exact terminal by tty, tab and split included — so going to the
         // session is the default there, not an opt-in. Title matching stays behind SESSIO_FOCUS.
-        if resume::in_ghostty() && resume::focus_tty(&live.tty) {
+        let rex = !new_window && crate::rex::inside();
+        if rex && !live.tty.is_empty() && crate::rex::focus(live.pid) {
+            app.say(Tone::Success, format!("↗ switched to {who}'s Rex pane — already running ({at})"));
+        } else if !rex && resume::in_ghostty() && resume::focus_tty(&live.tty) {
             app.say(Tone::Success, format!("↗ switched to {who}'s Ghostty terminal — already running ({at})"));
-        } else if focus_enabled() && resume::focus_window_titled(&name) {
+        } else if !rex && focus_enabled() && resume::focus_window_titled(&name) {
             // Title matching raises a Ghostty window whose title matches, which is not always
             // the one in front (README): say what was done, not that you are there.
-            app.say(Tone::Success, format!("↗ raised a Ghostty window titled {who} — already running ({at})"));
+            app.say(Tone::Success, format!("↗ raised a Ghostty window for {who} by its native title — already running ({at})"));
         } else {
-            app.confirm = Some((id, new_window));
+            app.confirm = Some((reference, new_window));
             app.say(Tone::Warning, running_warning(&who, &at, key));
         }
         return Ok(Flow::Continue);
@@ -1620,6 +1896,7 @@ fn draw(f: &mut ratatui::Frame, app: &mut App) {
 /// built without a `Frame` — the tests render it directly, and so does the wasm build, which has
 /// a browser instead of a terminal but the same dashboard to draw.
 fn frame_lines(app: &mut App, cols: usize, rows: usize) -> Vec<Line<'static>> {
+    app.displayed = None;
     if app.help {
         return help_lines(cols, rows);
     }
@@ -1655,7 +1932,11 @@ fn frame_lines(app: &mut App, cols: usize, rows: usize) -> Vec<Line<'static>> {
         (issues_list(app, cols, preview_box), None)
     } else {
         match sel {
-            Some(i) => preview(app, &app.items[i], cols, preview_box),
+            Some(i) => {
+                let (lines, window, through) = preview(app, &app.items[i], cols, preview_box);
+                app.displayed = through.map(|n| (i, n));
+                (lines, window)
+            }
             // Nothing to preview: the space says how to get something back instead.
             None => (
                 empty_state(app, &state)
@@ -1739,10 +2020,19 @@ fn too_small(app: &App, view: &[usize], cols: usize, rows: usize) -> Vec<Line<'s
     if waiting > 0 {
         keys.push_str(&format!("◆ {waiting} waiting on you · "));
     }
-    keys.push_str("↑↓ ←→ · ↵ resume · ? help · esc quit");
+    let enter = enter_hint(view.get(app.cur).map(|&i| &app.items[i]));
+    keys.push_str(&format!("↑↓ ←→ · {enter} · ? help · esc quit"));
     lines.push(Line::from(Span::styled(keys, dim())));
     lines.truncate(rows);
     lines.into_iter().map(|l| clip(l, cols)).collect()
+}
+
+fn enter_hint(it: Option<&Item>) -> &'static str {
+    if it.is_some_and(|it| it.background.is_some()) {
+        "↵ claude agents"
+    } else {
+        "↵ resume"
+    }
 }
 
 /// The feedback region: the flash in its tone, wrapped onto a second row only when one row cannot
@@ -1835,6 +2125,13 @@ fn header(app: &App, cols: usize) -> Line<'static> {
     // Keys that act on a session are offered only when there is one to act on, as `^k` is.
     let sel = app.selected().map(|i| &app.items[i]);
     let mut segs: Vec<Seg> = Vec::new();
+    // Under `--host` the list is a pulled copy of another machine's sessions: it can be read and
+    // searched, and nothing that acts on a session is offered.
+    let remote = crate::discover::host();
+    if let Some(h) = remote {
+        segs.push(Seg { p: 0, t: Cow::Owned(format!("@{h} read-only")), accent: true });
+    }
+    let acts = sel.filter(|_| remote.is_none());
     if sel.is_some() {
         segs.push(Seg { p: 3, t: Cow::Borrowed("←→ session"), accent: false });
     }
@@ -1842,40 +2139,58 @@ fn header(app: &App, cols: usize) -> Line<'static> {
     if rg_found() {
         segs.push(Seg { p: 5, t: Cow::Borrowed("^f search-in-text"), accent: false });
     }
-    if sel.is_some() {
+    if acts.is_some() {
         segs.push(if app.tabs.get(app.p_idx).map(String::as_str) == Some(ARCHIVED_TAB) {
             Seg { p: 5, t: Cow::Borrowed("^a unarchive"), accent: false }
         } else {
             Seg { p: 5, t: Cow::Borrowed("^a archive"), accent: false }
         });
+    }
+    if acts.is_some_and(|it| it.source != Source::Agy) {
         segs.push(if app.expand {
             Seg { p: 4, t: Cow::Borrowed("⇥ collapse"), accent: true }
         } else {
             Seg { p: 4, t: Cow::Borrowed("⇥ expand-reply"), accent: false }
         });
-        segs.push(Seg { p: 1, t: Cow::Borrowed("↵ resume"), accent: false });
-        if ghostty() {
-            segs.push(Seg { p: 2, t: Cow::Borrowed("^o new-window"), accent: false });
+    }
+    if let Some(it) = acts {
+        segs.push(Seg {
+            p: 1,
+            t: Cow::Borrowed(enter_hint(Some(it))),
+            accent: false,
+        });
+        if ghostty() && it.background.is_none() {
+            segs.push(Seg {
+                p: 2,
+                t: Cow::Borrowed("^o new-window"),
+                accent: false,
+            });
         }
     }
     // Claude only: a Copilot session refuses `^r`.
-    if sel.is_some_and(|it| it.source == Source::Claude) {
-        segs.push(Seg { p: 2, t: Cow::Borrowed("^r reply"), accent: false });
+    if acts.is_some_and(|it| it.source == Source::Claude && it.background.is_none()) {
+        segs.push(Seg {
+            p: 2,
+            t: Cow::Borrowed("^r reply"),
+            accent: false,
+        });
     }
     if app.follow.is_some() {
         segs.push(Seg { p: 4, t: Cow::Borrowed("^t unfollow"), accent: true });
-    } else if sel.is_some() {
+    } else if sel.is_some_and(|it| it.source == Source::Claude) {
         segs.push(Seg { p: 5, t: Cow::Borrowed("^t follow"), accent: false });
     }
-    if sel.is_some() {
+    if acts.is_some() {
         segs.push(Seg { p: 4, t: Cow::Borrowed("^g issues"), accent: false });
     }
     // Only offered when it would do something: most sessions are not running, and of the ones
     // that are, few have sat for two days.
-    let stale = app.selected().is_some_and(|i| {
-        let it = &app.items[i];
-        crate::kill::verdict(app.live.get(&it.id), it.mtime, model::now_ms()).is_stale()
-    });
+    let stale = remote.is_none()
+        && app.selected().is_some_and(|i| {
+            let it = &app.items[i];
+            it.background.is_none()
+                && crate::kill::verdict(it.live(&app.live), it.mtime, model::now_ms()).is_stale()
+        });
     if stale {
         segs.push(Seg { p: 3, t: Cow::Borrowed("^k end-stale"), accent: false });
     }
@@ -1892,7 +2207,10 @@ fn header(app: &App, cols: usize) -> Line<'static> {
     } else {
         Seg { p: 2, t: Cow::Borrowed("esc quit"), accent: false }
     });
-    segs.push(Seg { p: 5, t: Cow::Borrowed("live"), accent: true });
+    // A pulled copy changes only when it is pulled again.
+    if remote.is_none() {
+        segs.push(Seg { p: 5, t: Cow::Borrowed("live"), accent: true });
+    }
     // The issues list has keys of its own, and the dashboard's would be wrong while it is up.
     if app.issues {
         segs = vec![
@@ -2017,8 +2335,8 @@ fn side_panel(app: &App, w: usize, rows: usize) -> Vec<Line<'static>> {
 /// Which group a panel tab belongs to: the collections, the projects, or the archive.
 fn tab_group(tab: &str) -> u8 {
     match tab {
-        ALL_TAB | OPEN_TAB | WAITING_TAB => 0,
-        ARCHIVED_TAB => 2,
+        ALL_TAB | OPEN_TAB | WAITING_TAB | PINNED_TAB => 0,
+        HELPERS_TAB | ARCHIVED_TAB => 2,
         _ => 1,
     }
 }
@@ -2140,24 +2458,31 @@ fn empty_state(app: &App, state: &QueryState) -> (String, Vec<String>) {
     let tab = sanitize(app.tabs.get(app.p_idx).map_or(ALL_TAB, String::as_str));
     let cap = crate::discover::CAP;
     match state {
+        QueryState::NoSessions if discover::host().is_some() => (
+            "no sessions in this pulled copy".into(),
+            vec![format!(
+                "Refresh with `sessions pull {}`.",
+                discover::host().unwrap()
+            )],
+        ),
         QueryState::NoSessions => (
             "no sessions yet".into(),
             vec![
-                "sessio reads Claude Code (~/.claude/projects) and Copilot CLI (~/.copilot).".into(),
-                "Start claude or copilot in a folder; it shows up here within 2s.".into(),
+                "Run `sessions doctor` to check the history roots and agent commands.".into(),
+                "Start a session with claude, copilot, codex or agy, then send a prompt.".into(),
             ],
         ),
         QueryState::Browse => ("no sessions here".into(), vec!["↑↓ picks another project".into()]),
         QueryState::Filter { .. } => {
             let text = if rg_found() {
-                "^f searches the full text of every session instead".to_string()
+                "^f searches transcripts and saved agy summaries instead".to_string()
             } else {
                 format!("^f would search the full text, but needs ripgrep: {}", search::INSTALL_HINT)
             };
             (
                 format!("nothing in {tab} matches \"{q}\""),
                 vec![
-                    format!("filtering looks at titles, projects and first prompts of the newest {cap}"),
+                    format!("newest {cap} + pins: alias, title, project, first prompt, branch, cwd, source or exact ref"),
                     text,
                     "^w drops a word · ^u clears the query".into(),
                 ],
@@ -2171,7 +2496,7 @@ fn empty_state(app: &App, state: &QueryState) -> (String, Vec<String>) {
         QueryState::Text { total: 0, .. } => (
             format!("no session's text contains \"{q}\""),
             vec![
-                "searched every Claude and Copilot transcript on disk".into(),
+                "searched every transcript in the selected session stores".into(),
                 "esc goes back to filtering · edit the query and ^f again".into(),
             ],
         ),
@@ -2203,10 +2528,12 @@ fn dot_for(app: &App, it: &Item) -> (&'static str, Style) {
     let age = model::now_ms() - it.mtime;
     // A session waiting on you outranks every other thing a dot can say. It is the only state
     // that is *your* move, and the only one that gets worse the longer it goes unseen.
-    if app.live.get(&it.id).is_some_and(crate::live::Live::needs_you) {
+    if app.is_waiting(it) {
         ("◆", theme::attention().add_modifier(Modifier::BOLD))
-    } else if app.live.contains_key(&it.id) {
+    } else if it.is_running(&app.live) {
         ("◉", theme::running())
+    } else if it.background.is_some() {
+        (" ", Style::default())
     } else if age < ACTIVE_MS {
         ("●", theme::running())
     } else if age < RECENT_MS {
@@ -2265,15 +2592,18 @@ fn first_words(s: &str, n: usize) -> String {
 /// its two words ends in `…`. The `copilot` tag is a mark of its own, not one of the words.
 fn tab_label(it: &Item, active: bool) -> String {
     let name = sanitize(it.display_name());
-    if active {
-        return name;
-    }
-    let short = first_words(&name, 2);
-    if name.split_whitespace().nth(2).is_some() {
-        format!("{short}…")
+    let mut label = if active {
+        name
+    } else if name.split_whitespace().nth(2).is_some() {
+        format!("{}…", first_words(&name, 2))
     } else {
-        short
+        first_words(&name, 2)
+    };
+    if let Some(model) = &it.model {
+        label.push_str(" · ");
+        label.push_str(model);
     }
+    label
 }
 
 /// The status glyphs a tab carries in front of its title: the recency dot and the pick-up mark.
@@ -2296,8 +2626,11 @@ fn tab_marks(app: &App, it: &Item, sel: Option<Style>) -> Vec<Span<'static>> {
     if it.open {
         spans.push(Span::styled("▶", on(theme::attention())));
     }
+    if it.replies.new_reply() {
+        spans.push(Span::styled("✦", on(theme::attention())));
+    }
     // A reply on its way stays marked on its tab until it lands, wherever you are looking.
-    if app.sending.contains_key(&it.id) {
+    if app.sending.contains_key(&it.reference()) {
         spans.push(Span::styled(SENDING_MARK, on(Tone::Pending.style())));
     }
     if let Some(tag) = source_tag(it) {
@@ -2306,9 +2639,14 @@ fn tab_marks(app: &App, it: &Item, sel: Option<Style>) -> Vec<Span<'static>> {
     spans
 }
 
-/// The small tag a session from another agent carries; Claude's, the default, carry none.
+/// The strip's short source tag; the preview has room to name the helper's launcher too.
 fn source_tag(it: &Item) -> Option<&'static str> {
-    (it.source != Source::Claude).then(|| it.source.as_str())
+    match it.source {
+        Source::Claude => None,
+        Source::Codex if it.is_helper() => Some("codex helper"),
+        Source::Agy if it.is_helper() => Some("agy helper"),
+        source => Some(source.as_str()),
+    }
 }
 
 /// The sessions as browser tabs: one row, each tab as wide as what it has to say, the strip
@@ -2459,7 +2797,7 @@ fn preview(
     it: &Item,
     width: usize,
     rows: usize,
-) -> (Vec<Line<'static>>, Option<ReplyView>) {
+) -> (Vec<Line<'static>>, Option<ReplyView>, Option<u64>) {
     let w = width.max(1);
     let labels = labels_for(w);
     let prose = measure(w, labels);
@@ -2469,7 +2807,11 @@ fn preview(
     let title = sanitize(it.display_name());
     let mut head = Vec::new();
     if let Some(tag) = source_tag(it) {
-        head.push(Span::styled(format!("{tag} "), theme::agent_tag()));
+        let label = match it.helper_via {
+            Some(via) => format!("{tag} · via {via} "),
+            None => format!("{tag} "),
+        };
+        head.push(Span::styled(label, theme::agent_tag()));
     }
     head.push(Span::styled(title, theme::accent()));
     lines.push(Line::from(head));
@@ -2487,14 +2829,27 @@ fn preview(
     let fact = |s: Span<'static>| Line::from(vec![Span::raw(" ".repeat(STATE_INDENT)), s]);
     let mut parts: Vec<Part> = Vec::new();
 
+    if it.alias.is_some() {
+        let native = sanitize(&it.name)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        parts.push(Part {
+            id: "native title",
+            shed: Some(5),
+            lines: vec![fact(Span::styled(format!("title: {native}"), dim()))],
+        });
+    }
+
     // A reply you sent here: on its way until it lands, or failed with your text kept. Right under
     // the state, and never shed, so it is there whenever you come back to this session.
     // Short states: the feedback row says the rest while it lasts. A failure keeps its reason here,
     // the one place it outlives the flash.
-    if let Some(body) = app.sending.get(&it.id) {
+    let reference = it.reference();
+    if let Some(body) = app.sending.get(&reference) {
         let note = format!("{SENDING_MARK} sending \"{}\"", first_words(&sanitize(body), 6));
         parts.push(Part { id: "reply sending", shed: None, lines: vec![fact(Span::styled(note, Tone::Pending.style()))] });
-    } else if let Some((_, why)) = app.failed.get(&it.id) {
+    } else if let Some((_, why)) = app.failed.get(&reference) {
         let note = format!("{}reply failed · {} · ^r retries", Tone::Error.mark(), sanitize(why));
         parts.push(Part { id: "reply failed", shed: None, lines: vec![fact(Span::styled(note, Tone::Error.style()))] });
     }
@@ -2506,9 +2861,16 @@ fn preview(
         None => String::new(),
     };
     let location = format!(
-        "{}{}{prompts}",
+        "{}{}{prompts}{}",
         sanitize(&it.project),
-        it.branch.as_deref().map(|b| format!(" · {}", sanitize(b))).unwrap_or_default(),
+        it.branch
+            .as_deref()
+            .map(|b| format!(" · {}", sanitize(b)))
+            .unwrap_or_default(),
+        it.model
+            .as_ref()
+            .map(|m| format!(" · {m}"))
+            .unwrap_or_default(),
     );
     parts.push(Part { id: "location", shed: Some(5), lines: vec![fact(Span::styled(location, dim()))] });
     if let Some(d) = &app.deep {
@@ -2536,9 +2898,9 @@ fn preview(
     } else {
         "unnamed"
     };
-    let tokens = it
-        .detail
-        .as_ref()
+    let detail = it.detail.as_ref();
+    let messages = detail.or(it.rollout.as_deref());
+    let tokens = messages
         .and_then(|d| d.tokens.as_ref())
         .map(|t| format!("tokens {} · ", tokens_fmt(t)))
         .unwrap_or_default();
@@ -2547,9 +2909,13 @@ fn preview(
     if STATE_INDENT + UnicodeWidthStr::width(about.as_str()) > w {
         about = format!("{tokens}{} file", size_fmt(it.size));
     }
-    parts.push(Part { id: "about", shed: Some(1), lines: vec![fact(Span::styled(about, dim()))] });
-
-    let detail = it.detail.as_ref();
+    if it.source != Source::Agy {
+        parts.push(Part {
+            id: "about",
+            shed: Some(1),
+            lines: vec![fact(Span::styled(about, dim()))],
+        });
+    }
 
     // The recap is newer, shorter and says whose move it is — prefer it over the compact
     // summary. The full read supersedes the tail read once it lands.
@@ -2599,12 +2965,12 @@ fn preview(
 
     // The conversation's two ends: what it was for, and where you left off. A full turn-by-turn
     // tail was tried here and read as a wall. `⇥` gives their rows to the reply.
-    if !app.expand {
+    if !app.expand && it.source != Source::Agy {
         let label = format!("first {}", it.first_ts.as_deref().map(since).unwrap_or_default());
         let first = it.first.as_deref().unwrap_or("");
         let lines = plain_block(label.trim_end(), dim(), first, labels, prose, 2);
         parts.push(Part { id: "first", shed: Some(2), lines });
-        if let Some(d) = detail.filter(|d| d.count > 1) {
+        if let Some(d) = messages.filter(|d| d.count > 1 || (detail.is_none() && d.last.is_some() && d.last != it.first)) {
             let label = format!("last {}", d.last_ts.as_deref().map(since).unwrap_or_default());
             let last = d.last.as_deref().unwrap_or("");
             let lines = plain_block(label.trim_end(), dim(), last, labels, prose, 2);
@@ -2613,8 +2979,11 @@ fn preview(
     }
 
     // The latest reply, rendered whole: its window scrolls over it rather than cutting it.
-    let reply = detail.and_then(|d| d.reply.as_deref()).map(|r| {
-        let ts = detail.and_then(|d| d.reply_ts.as_deref()).map(since).unwrap_or_default();
+    let reply = messages.and_then(|d| d.reply.as_deref()).map(|r| {
+        let ts = messages
+            .and_then(|d| d.reply_ts.as_deref())
+            .map(since)
+            .unwrap_or_default();
         let label = format!("reply {ts}").trim_end().to_string();
         let body = md_body(&label, theme::voice(), r, labels, prose, |l| l);
         (label, body)
@@ -2663,8 +3032,19 @@ fn preview(
     let mut view = None;
     match reply {
         None => {
-            let note = if detail.is_none() { "reading transcript…" } else { "no reply yet" };
-            lines.extend(framed("", dim(), vec![Line::from(Span::styled(note, dim()))], labels));
+            let note = if it.source == Source::Agy {
+                "summary only · body not read"
+            } else if detail.is_none() {
+                "reading transcript…"
+            } else {
+                "no reply yet"
+            };
+            lines.extend(framed(
+                "",
+                dim(),
+                vec![Line::from(Span::styled(note, dim()))],
+                labels,
+            ));
         }
         Some((label, body)) if body.len() <= left.max(1) => {
             lines.extend(framed(&label, theme::voice(), body, labels));
@@ -2697,7 +3077,22 @@ fn preview(
             view = Some(ReplyView { key: it.key.clone(), top, shown, total });
         }
     }
-    (lines, view)
+    // A clipped-off reply, a bounded rollout preview and a still-loading transcript aren't
+    // evidence that the full-read snapshot was displayed. An old cached detail carries its
+    // own cursor; it can never acknowledge bytes from the newer refresh.
+    let above = usize::from(
+        labels == Labels::Inline
+            && detail.is_some_and(|d| {
+                d.reply
+                    .as_deref()
+                    .is_some_and(|r| view.as_ref().is_some_and(|v| v.top > 0) || !opens_on_prose(r))
+            }),
+    );
+    let through = detail
+        .filter(|_| left > above)
+        .and_then(|d| d.read_through)
+        .filter(|&n| n <= it.size);
+    (lines, view, through)
 }
 
 /// The facts under the title in two columns where the width allows: the state and the file's
@@ -2877,17 +3272,24 @@ type StateSeg = (String, Style);
 /// Where the state rows start: level with the preview's other facts.
 const STATE_INDENT: usize = 3;
 
-/// The highlighted session's state, lead first. Exactly one of: `◆ waiting on you` (and what for),
-/// `◉ running` (busy / idle, or stale and for how long), `● active` / `○ recently updated` (how
-/// long ago, and that nothing is attached), or `not running` — then the pid and
-/// tty of a running one. Process presence and transcript recency stay apart: a session written a
-/// minute ago with no `claude` attached says `not running`, however fresh it is.
-///
-/// Presentation only. It reads `app.live` and the transcript's age and decides nothing: the dot,
-/// the tabs and `sessions --json` classify sessions on their own.
+/// A fresh background report, an attached process, or transcript recency. Only local Claude
+/// has a live detector; a pulled transcript cannot tell us whether its process has stopped.
 fn state_segments(app: &App, it: &Item, now: i64) -> Vec<StateSeg> {
     let mut v: Vec<StateSeg> = Vec::new();
-    let Some(live) = app.live.get(&it.id) else {
+    if let Some(job) = &it.background {
+        let style = match job.state.as_str() {
+            "blocked" => theme::attention().add_modifier(Modifier::BOLD),
+            "running" => theme::running(),
+            "failed" => Tone::Error.style(),
+            _ => dim(),
+        };
+        v.push((job.label(), style));
+        if let Some(why) = &job.waiting_for {
+            v.push((why.clone(), theme::attention()));
+        }
+        return v;
+    }
+    let Some(live) = it.live(&app.live) else {
         let age = now - it.mtime;
         let ago = format!("{} ago", ago(it.mtime));
         if age < ACTIVE_MS {
@@ -2901,7 +3303,18 @@ fn state_segments(app: &App, it: &Item, now: i64) -> Vec<StateSeg> {
         } else {
             v.push((format!("updated {ago}"), dim()));
         }
-        v.push(("not running".into(), dim()));
+        v.push((
+            if it.source == Source::Claude && crate::discover::host().is_none() {
+                "not running"
+            } else {
+                "status unknown"
+            }
+            .into(),
+            dim(),
+        ));
+        if let Some(label) = host_pull_label(it) {
+            v.push((label, dim()));
+        }
         return v;
     };
     if live.needs_you() {
@@ -2976,13 +3389,25 @@ fn follow_preview(app: &App, f: &Follow, width: usize, rows: usize) -> Vec<Line<
     let w = width.max(1);
     let mut lines: Vec<Line> = vec![Line::from(Span::styled("─".repeat(w), dim()))];
 
-    let name = app.items.iter().find(|it| it.key == f.key).map_or(f.name.as_str(), Item::display_name);
+    let item = app.items.iter().find(|it| it.key == f.key);
+    let name = item.map_or(f.name.as_str(), Item::display_name);
     let title = sanitize(name);
-    let (mark, style, rest) = match app.live.get(&f.id).filter(|_| !f.ended) {
-        Some(live) => {
-            ("◉ following", theme::running(), format!(" · {}", running_where(live)))
-        }
-        None => ("◌ ended", theme::attention(), " · no longer running".to_string()),
+    let (mark, style, rest) = match (
+        item.and_then(|it| it.background.as_ref()),
+        app.live.get(&f.id),
+    ) {
+        (Some(j), _) if !f.ended => ("◉ following", theme::running(), format!(" · {}", j.label())),
+        (Some(j), _) => (
+            "◌ follow paused",
+            theme::attention(),
+            format!(" · {}", j.label()),
+        ),
+        (None, Some(live)) if !f.ended => (
+            "◉ following",
+            theme::running(),
+            format!(" · {}", running_where(live)),
+        ),
+        _ => ("◌ ended", theme::attention(), " · no longer running".into()),
     };
     let mut head = vec![Span::styled(title.clone(), theme::accent())];
     let used = UnicodeWidthStr::width(title.as_str())
@@ -3015,7 +3440,7 @@ fn follow_preview(app: &App, f: &Follow, width: usize, rows: usize) -> Vec<Line<
                         theme::attention(),
                         wrap_plain(&e.text, prose, 4).into_iter().map(Line::from).collect(),
                     ),
-                    Who::Claude => gutter_block(
+                    Who::Assistant => gutter_block(
                         "claude",
                         theme::voice(),
                         md_lines(&e.text, prose),
@@ -3188,11 +3613,14 @@ fn help_lines(cols: usize, rows: usize) -> Vec<Line<'static>> {
             Span::styled("sessio", Style::default().add_modifier(Modifier::BOLD)),
             Span::styled(" — keys and marks · any key closes", dim()),
         ]),
-        k("↑ ↓", "switch project · ← → move session selection (→ reveals more)"),
+        k(
+            "↑ ↓",
+            "project/⚙ helpers · ← → session · sessions name <ref> \"label\" or --clear",
+        ),
         Line::from(vec![
             Span::styled(format!("{:<7}", "type"), key),
             Span::raw(format!(
-                "filter the newest {} by name/project/prompt · ^w ⌥⌫ word · ^u ⌘⌫ all",
+                "newest {} + pins: alias/title/project/prompt/branch/cwd/source/exact ref",
                 crate::discover::CAP
             )),
         ]),
@@ -3202,26 +3630,57 @@ fn help_lines(cols: usize, rows: usize) -> Vec<Line<'static>> {
     v.push(Line::from(vec![
         Span::styled(format!("{:<7}", "^f"), key),
         if cfg!(target_arch = "wasm32") || rg_found() {
-            Span::raw(format!(
-                "full-text search of every transcript on disk, past the newest {} too",
-                crate::discover::CAP
-            ))
+            Span::raw("search transcripts + agy summaries")
         } else {
-            Span::raw(format!("full-text search, needs ripgrep: {}", search::INSTALL_HINT))
+            Span::raw(format!("needs ripgrep: {}", search::INSTALL_HINT))
         },
+        Span::raw(" · ^w ⌥⌫ drop word · ^u ⌘⌫ clear query"),
     ]));
     v.extend([
-        k("^a", "archive / unarchive (a session you work in again comes back)"),
-        k("^r", "reply without opening, one turn (Claude only); failed text is kept"),
-        k("^t", "follow a running session's tail, read-only; any move stops"),
-        k("⇥ ^e", "give the latest reply more room / less · PgUp PgDn scroll it"),
-        k("^g", "GitHub issues for the session's repo (needs gh; ↵ opens one)"),
-        k("↵", "resume here. Running (◉ ◆): under Ghostty, switches to its terminal"),
-        k("", "by tty; otherwise says its pid · tty. ↵ again opens a second copy"),
-        k("^o", "resume in a new Ghostty window, keeping sessio open (same guard)"),
-        k("^n", "new session in its folder: a new Ghostty window, else replaces sessio"),
-        k("^k", "end a running session idle over 48h; ^k again to confirm"),
-        k("? esc", "this help · esc leaves ^f text search, otherwise quits · ^c quits"),
+        k(
+            "^a",
+            "archive / unarchive; keeps ★ pinned · CLI: pin/unpin <ref>, ls --pinned",
+        ),
+        k(
+            "^r",
+            "reply once to Claude; failed draft kept · CLI: sessions reply --json",
+        ),
+        k(
+            "^t",
+            "follow running Claude; any move stops · sessions tail <ref> reads once",
+        ),
+        k(
+            "⇥ ^e",
+            "give the latest reply more room / less · PgUp PgDn scroll it",
+        ),
+        k(
+            "^g",
+            "GitHub issues (gh; ↵ opens one) · sessions ls --repo spans worktrees",
+        ),
+        k(
+            "↵",
+            "resume here. Running: try its Ghostty tty or same-session Rex pane;",
+        ),
+        k(
+            "",
+            "otherwise says its pid · tty. ↵ again opens twice. CLI: resume --check",
+        ),
+        k(
+            "^o",
+            "resume in a new Ghostty window, keeping sessio open (same guard)",
+        ),
+        k(
+            "^n",
+            "new session in its folder: a new Ghostty window, else replaces sessio",
+        ),
+        k(
+            "^k",
+            "end idle >48h; confirm with ^k. Background: use claude agents",
+        ),
+        k(
+            "? esc",
+            "this help · esc leaves ^f text search, otherwise quits · ^c quits",
+        ),
         Line::from(""),
     ]);
     // Grouped by evidence: a mark in one group never stands in for another. `◉` is a process,
@@ -3238,21 +3697,41 @@ fn help_lines(cols: usize, rows: usize) -> Vec<Line<'static>> {
         group(
             "process",
             Span::styled("◆ waiting", theme::attention().add_modifier(Modifier::BOLD)),
-            "stopped on a question or permission prompt: your move",
+            "question or permission prompt; background: see the reason",
         ),
-        group("", Span::styled("◉ running", theme::running()), "a claude is attached, busy or idle (preview: pid · tty)"),
-        group("", Span::styled("stale", dim()), "running but idle for over 48h; ^k can end it"),
+        group(
+            "",
+            Span::styled("◉ running", theme::running()),
+            "attached claude or background job (↵: claude agents)",
+        ),
+        group(
+            "",
+            Span::styled("stale", dim()),
+            "running but idle for over 48h; ^k can end it",
+        ),
         Line::from(vec![
             Span::styled(format!("{:<11}", "transcript"), dim()),
             Span::styled("●", theme::running()),
             Span::raw(" "),
             Span::styled("○", theme::recent()),
-            Span::raw("        written in the last 5 min / 24 h; not running"),
+            Span::raw("        written in last 5 min / 24 h · ✦ new reply since preview"),
         ]),
-        group("unfinished", Span::styled("▶", theme::attention()), "your prompt got no reply · its recap says your move ·"),
-        group("", Span::raw(""), "Claude asked or proposed next (for 3 days) · uncommitted"),
-        group("", Span::raw(""), "changes in its folder (git WIP, newest session there)"),
-        group("agent", Span::styled("copilot", theme::agent_tag()), "a GitHub Copilot CLI session: no ^r, no ^k"),
+        group(
+            "unfinished",
+            Span::styled("▶", theme::attention()),
+            "no reply · recap says your move · uncommitted changes",
+        ),
+        group(
+            "",
+            Span::raw(""),
+            "Claude asked or proposed next (for 3 days)",
+        ),
+        group(
+            "agent",
+            Span::styled("copilot/codex/agy ", theme::agent_tag()),
+            "agy: summary only, untitled → ⚙ · no live/^r/^t/^k",
+        ),
+        Line::from("Recorded model · host last pulled ≠ transcript age · missing? sessions doctor"),
     ]);
     if v.len() > rows && rows > 0 {
         v.truncate(rows - 1);
@@ -3264,8 +3743,18 @@ fn help_lines(cols: usize, rows: usize) -> Vec<Line<'static>> {
 
 // ---------- formatting helpers ----------
 
+pub fn host_pull_label(it: &Item) -> Option<String> {
+    match it.host_pulled_at {
+        Some(ms) if model::now_ms().saturating_sub(ms) < 60_000 => {
+            Some("host last pulled just now".into())
+        }
+        Some(ms) => Some(format!("host last pulled {} ago", ago(ms))),
+        None => discover::host().map(|_| "host last pull unknown".into()),
+    }
+}
+
 pub fn ago(ms: i64) -> String {
-    let s = (model::now_ms() - ms) as f64 / 1000.0;
+    let s = model::now_ms().saturating_sub(ms) as f64 / 1000.0;
     if s < 3600.0 {
         format!("{}m", ((s / 60.0).round() as i64).max(1))
     } else if s < 86400.0 {
@@ -3802,25 +4291,34 @@ mod tests {
     /// loaded â everything the panel tests need and nothing that touches the disk.
     fn fixture(tabs: &[&str]) -> App {
         let item = |n: usize, project: &str| Item {
+            background: None,
             id: format!("id{n}"),
+            model: None,
+            host_pulled_at: None,
             key: format!("key{n}"),
             file: PathBuf::from("/dev/null"),
             mtime: model::now_ms() - (n as i64 * 60_000),
             size: 1024,
             dir: project.into(),
             source: Source::Claude,
+            helper_via: None,
+            rollout: None,
             first: Some("first prompt".into()),
             first_ts: None,
             cwd: Some(format!("/Users/x/{project}")),
             branch: Some("main".into()),
             custom: None,
             ai: None,
+            tail_named: false,
             open: n == 1,
             open_reason: None,
             recap: Some("Weighing a sidebar for the project tabs.".into()),
             recap_ts: None,
             title: None,
             name: format!("session {n} in {project}"),
+            alias: None,
+            pinned: false,
+            replies: Default::default(),
             project: project.into(),
             hay: format!("session {n} in {project} {project}"),
             detail: None,
@@ -3862,6 +4360,7 @@ mod tests {
             issue_cur: 0,
             reply_top: None,
             reply_view: None,
+            displayed: None,
             tx,
         }
     }
@@ -4267,11 +4766,36 @@ mod tests {
     }
 
     #[test]
+    fn background_wait_is_announced_once_without_borrowing_a_terminal() {
+        let app = running_fixture();
+        let prev = crate::notify::waits(&app.items, &app.live);
+        let mut items = app.items.clone();
+        items[0].background = Some(crate::jobs::Background {
+            state: "blocked".into(),
+            waiting_for: Some("Which sample?".into()),
+        });
+        let now = crate::notify::waits(&items, &app.live);
+        assert_eq!(
+            crate::notify::newly_waiting(&prev, &now),
+            std::slice::from_ref(&items[0].id)
+        );
+        assert_eq!(now[items[0].id.as_str()], ("Which sample?", None));
+        assert!(crate::notify::newly_waiting(&now, &now).is_empty());
+    }
+
+    #[test]
     fn follow_needs_a_running_session() {
         let mut app = fixture(&real_tabs());
         app.toggle_follow();
-        assert!(app.follow.is_none(), "nothing to follow in a session nobody is running");
-        assert!(app.flash.contains("not running"), "and it says so: {:?}", app.flash);
+        assert!(
+            app.follow.is_none(),
+            "nothing to follow in a session nobody is running"
+        );
+        assert!(
+            app.flash.ends_with(" is not running — nothing to follow"),
+            "and it says so: {:?}",
+            app.flash
+        );
     }
 
     #[test]
@@ -4313,7 +4837,7 @@ mod tests {
         let mut app = running_fixture();
         app.toggle_follow();
         app.follow.as_mut().unwrap().entries =
-            Some(vec![Entry { who: Who::Claude, text: "shipped it".into() }]);
+            Some(vec![Entry { who: Who::Assistant, at: None, text: "shipped it".into() }]);
 
         app.note_follow_live();
         assert!(!app.follow.as_ref().unwrap().ended, "still running");
@@ -4324,7 +4848,7 @@ mod tests {
         let f = app.follow.as_ref().expect("stopping does not unpin");
         assert!(f.ended);
         let shown = frame(&mut app, 120, 20).join("\n");
-        assert!(shown.contains("ended"), "{shown}");
+        assert!(shown.contains("◌ ended · no longer running"), "{shown}");
         assert!(shown.contains("shipped it"), "the tail stays: {shown}");
     }
 
@@ -4333,7 +4857,11 @@ mod tests {
         let mut app = running_fixture();
         app.toggle_follow();
         let entries = (0..FOLLOW_ENTRIES)
-            .map(|n| Entry { who: if n % 2 == 0 { Who::You } else { Who::Claude }, text: format!("entry {n}") })
+            .map(|n| Entry {
+                who: if n % 2 == 0 { Who::You } else { Who::Assistant },
+                at: None,
+                text: format!("entry {n}"),
+            })
             .collect();
         app.follow.as_mut().unwrap().entries = Some(entries);
         let rows = frame(&mut app, 120, 16);
@@ -4385,7 +4913,7 @@ mod tests {
     #[test]
     fn an_empty_reply_is_not_sent() {
         let mut app = fixture(&real_tabs());
-        app.draft = Some((app.items[0].id.clone(), "   ".into()));
+        app.draft = Some((app.items[0].reference(), "   ".into()));
         let _ = compose_key(&mut app, KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE), false);
         assert!(app.sending.is_empty(), "whitespace is not a turn");
         assert!(app.draft.is_none(), "but the composer still closes");
@@ -4799,6 +5327,55 @@ mod tests {
     }
 
     #[test]
+    fn a_helper_has_its_own_collection_but_remains_an_exact_or_full_text_hit() {
+        let mut app = fixture(&[ALL_TAB, "sample"]);
+        app.items.truncate(2);
+        app.items[0].source = Source::Codex;
+        app.items[0].helper_via = Some("exec");
+        app.items[0].project = "helper-only".into();
+        app.items[0].rebuild_hay();
+        app.rebuild_tabs();
+        assert_eq!(app.tabs, [ALL_TAB, "sample", HELPERS_TAB]);
+        assert_eq!(app.tab_counts(ALL_TAB, model::now_ms()).1, 1);
+        assert_eq!(app.tab_counts(HELPERS_TAB, model::now_ms()).1, 1);
+        assert_eq!(app.view(), [1]);
+
+        app.q = "helper-only".into();
+        assert!(app.view().is_empty());
+        app.deep = Some(Deep {
+            query: app.q.clone(),
+            keys: HashSet::from([app.items[0].key.clone()]),
+            files: vec![],
+        });
+        assert_eq!(app.view(), [0]);
+        assert!(frame(&mut app, 120, 26)
+            .join("\n")
+            .contains("codex helper · via exec"));
+        app.leave_text_search();
+        assert!(app.view().is_empty());
+        for q in [app.items[0].reference(), app.items[0].id.clone()] {
+            app.q = q;
+            assert_eq!(app.view(), [0]);
+        }
+
+        app.q.clear();
+        app.p_idx = 2;
+        assert_eq!(app.view(), [0]);
+        app.toggle_archive();
+        assert_eq!(app.tabs, [ALL_TAB, "sample", ARCHIVED_TAB]);
+        app.q = app.items[0].reference();
+        assert!(
+            app.view().is_empty(),
+            "an exact id does not bypass the archive"
+        );
+        app.p_idx = 2;
+        assert_eq!(app.view(), [0]);
+        app.toggle_archive();
+        assert!(app.flash.contains(&format!("back in {HELPERS_TAB}")));
+        assert_eq!(app.tabs, [ALL_TAB, "sample", HELPERS_TAB]);
+    }
+
+    #[test]
     fn a_waiting_tab_sits_below_open_and_holds_only_waiting_sessions() {
         let mut app = fixture(&real_tabs());
         let live = |status: &str| crate::live::Live {
@@ -4870,7 +5447,10 @@ mod tests {
             app.rebuild_tabs();
         }
         if std::env::var("SESSIO_DUMP_REPLY").is_ok() {
-            app.draft = Some((app.items[0].id.clone(), "yes, start with the mock generator".into()));
+            app.draft = Some((
+                app.items[0].reference(),
+                "yes, start with the mock generator".into(),
+            ));
         }
         for (cols, rows) in sizes {
             println!("\n-- {cols}x{rows} --");
@@ -5063,7 +5643,11 @@ mod tests {
         let mut app = fixture(&real_tabs());
         app.cur = 0;
         app.kill_key();
-        assert!(app.flash.contains("not running"), "{:?}", app.flash);
+        assert!(
+            app.flash.contains("not running — there is nothing to end"),
+            "{:?}",
+            app.flash
+        );
 
         for (status, age, why) in
             [("busy", 100, "busy"), ("waiting", 100, "waiting on you"), ("idle", 5, "active 5h ago")]
@@ -5081,7 +5665,7 @@ mod tests {
         let mut app = fixture(&real_tabs());
         let id = running_for(&mut app, "idle", 72);
         app.kill_key();
-        assert_eq!(app.kill_confirm, Some((id, 4242)));
+        assert_eq!(app.kill_confirm, Some((Source::Claude.qualified(&id), 4242)));
         assert!(app.flash.contains("pid 4242 · ttys009, idle 3d)? ^k again"), "{:?}", app.flash);
     }
 
@@ -5142,11 +5726,21 @@ mod tests {
         // Written two minutes ago, nothing attached: fresh, and still not running.
         let mut app = base();
         app.items[0].mtime = model::now_ms() - 2 * 60_000;
-        v.push(("recent, not running", app, "● active · 2m ago · not running", None));
+        v.push((
+            "recent, not running",
+            app,
+            "● active · 2m ago · not running",
+            None,
+        ));
 
         let mut app = base();
         app.items[0].mtime = model::now_ms() - 3 * 3_600_000;
-        v.push(("today, not running", app, "○ recently updated · 3h ago · not running", None));
+        v.push((
+            "today, not running",
+            app,
+            "○ recently updated · 3h ago · not running",
+            None,
+        ));
 
         let mut app = base();
         app.items[0].mtime = model::now_ms() - 3 * DAY_MS;
@@ -5163,7 +5757,12 @@ mod tests {
         app.items[0].mtime = model::now_ms() - 3 * DAY_MS;
         app.items[0].open = true;
         app.items[0].open_reason = Some(OpenReason::GitWip);
-        v.push(("git WIP", app, "updated 3d ago · not running", Some("▶ unfinished · uncommitted changes")));
+        v.push((
+            "git WIP",
+            app,
+            "updated 3d ago · not running",
+            Some("▶ unfinished · uncommitted changes"),
+        ));
         v
     }
 
@@ -5237,9 +5836,12 @@ mod tests {
             assert!(claude.contains(k), "{k}: {claude}");
         }
         let i = app.selected().unwrap();
-        app.items[i].source = Source::Copilot;
-        let copilot = bar(&app);
-        assert!(!copilot.contains("^r reply") && copilot.contains("↵ resume"), "{copilot}");
+        for source in [Source::Copilot, Source::Codex] {
+            app.items[i].source = source;
+            let hints = bar(&app);
+            assert!(hints.contains("↵ resume"), "{hints}");
+            assert!(!hints.contains("^r reply") && !hints.contains("^t follow"), "{hints}");
+        }
 
         app.items.clear();
         let none = bar(&app);
@@ -5284,7 +5886,7 @@ mod tests {
     }
 
     /// The help's legend covers every mark, grouped by what it is evidence of, explains why a
-    /// session is unfinished, and does not promise to bring a window forward outside Ghostty.
+    /// session is unfinished, and names the limits on switching to a running session.
     #[test]
     fn help_groups_the_status_legend() {
         let text = |ls: &[Line]| {
@@ -5302,7 +5904,7 @@ mod tests {
         for why in ["no reply", "recap says your move", "proposed next", "uncommitted"] {
             assert!(full.contains(why), "{why} missing:\n{full}");
         }
-        assert!(full.contains("under Ghostty") && full.contains("otherwise says its pid · tty"), "{full}");
+        assert!(full.contains("Ghostty tty or same-session Rex pane") && full.contains("otherwise says its pid · tty"), "{full}");
         assert!(!full.to_lowercase().contains("focus"), "no promise to focus a window:\n{full}");
 
         // 80x24 holds all of it; smaller windows say there is more, and nothing overflows.
@@ -5342,6 +5944,37 @@ mod tests {
 
     fn numbered(n: usize) -> String {
         (1..=n).map(|i| format!("row {i} of the reply")).collect::<Vec<_>>().join("\n")
+    }
+
+    #[test]
+    fn only_a_displayed_reply_acknowledges_its_own_snapshot() {
+        let mut app = reading("Sample answer.");
+        app.items[0].size = 100;
+        app.items[0].replies = model::Replies {
+            seen: Some(12),
+            reply_end: 80,
+        };
+        app.items[0].detail.as_mut().unwrap().read_through = Some(80);
+        for (help, issues, cols) in [(true, false, 100), (false, true, 100), (false, false, 49)] {
+            app.help = help;
+            app.issues = issues;
+            frame_lines(&mut app, cols, 24);
+            app.acknowledge_displayed(|_, _, _| panic!("the reply is hidden"));
+        }
+        let current = app.items[0].detail.take().unwrap();
+        frame_lines(&mut app, 100, 24);
+        app.acknowledge_displayed(|_, _, _| panic!("not loaded yet"));
+        assert!(app.items[0].replies.new_reply());
+        app.items[0].detail = Some(current);
+        let reference = app.items[0].reference();
+        frame_lines(&mut app, 100, 24);
+        app.acknowledge_displayed(|r, _, pos| {
+            assert_eq!((r, pos), (reference.as_str(), 80));
+            Ok(())
+        });
+        assert!(!app.items[0].replies.new_reply());
+        frame_lines(&mut app, 100, 24);
+        app.acknowledge_displayed(|_, _, _| panic!("unchanged frame must not write"));
     }
 
     /// The body width the preview gets at `cols`.
@@ -5458,7 +6091,8 @@ mod tests {
         let mut app = reading(&numbered(88));
         let key = app.items[0].key.clone();
         let detail = app.items[0].detail.clone().unwrap();
-        app.details.insert(key.clone(), (app.items[0].mtime, detail));
+        app.details
+            .insert(key.clone(), (detail_stamp(&app.items[0]), detail));
         let _ = frame_lines(&mut app, 80, 24);
         app.scroll_reply(true);
         app.scroll_reply(true);
@@ -5475,6 +6109,77 @@ mod tests {
         assert!(!after.join("\n").contains("reading transcript"), "the reply stays up:\n{after:?}");
         let reply_part = |rows: &[String]| rows.iter().filter(|r| r.contains("of the reply")).cloned().collect::<Vec<_>>();
         assert_eq!(reply_part(&after), reply_part(&before), "same lines on screen");
+    }
+
+    #[test]
+    fn a_refresh_keeps_a_known_rename_unless_the_tail_has_one() {
+        for (tail_named, listed, expected) in [
+            (false, "First pass", "Index review"),
+            (true, "Index audit", "Index audit"),
+        ] {
+            let mut app = reading("Cached reply");
+            let it = &app.items[0];
+            let mut detail = it.detail.clone().unwrap();
+            detail.custom = Some("Index review".into());
+            app.details
+                .insert(it.key.clone(), (detail_stamp(it), detail));
+
+            let mut fresh = it.clone();
+            fresh.mtime += 1_000;
+            fresh.detail = None;
+            fresh.tail_named = tail_named;
+            fresh.custom = Some(listed.into());
+            fresh.title = fresh.custom.clone();
+            fresh.name = listed.into();
+            absorb_items(&mut app, vec![fresh]);
+            assert_eq!(app.items[0].display_name(), expected);
+            assert_eq!(
+                app.items[0].detail.as_ref().unwrap().reply.as_deref(),
+                Some("Cached reply")
+            );
+        }
+    }
+
+    #[test]
+    fn a_full_read_refines_the_native_title_not_the_alias_or_its_filter_match() {
+        let mut app = reading("Cached reply");
+        let it = &mut app.items[0];
+        it.alias = Some("Release review".into());
+        it.rebuild_hay();
+        let listed = it.name.clone();
+        apply_detail(
+            it,
+            Detail {
+                custom: Some("Final index".into()),
+                ..Default::default()
+            },
+        );
+        assert_eq!(it.display_name(), "Release review");
+        assert_eq!(it.name, "Final index");
+        for q in [listed.as_str(), "release review", "final index"] {
+            app.q = q.into();
+            assert_eq!(app.view(), [0]);
+        }
+    }
+
+    #[test]
+    fn a_metadata_refresh_reranks_without_changing_the_selected_session() {
+        let mut app = fixture(&[ALL_TAB, "project"]);
+        app.items.truncate(2);
+        app.items[0].branch = Some("topic/Violet".into());
+        app.items[1].cwd = Some("/work/Violet/project".into());
+        app.q = "violet".into();
+        let (before, fuzzy) = app.view_ranked();
+        assert_eq!(before.len(), 2);
+        assert!(!fuzzy);
+        let selected = before[0];
+        let other = before[1];
+        let mut fresh = app.items.clone();
+        fresh[other].alias = Some("VIOLET".into());
+        fresh[other].rebuild_hay();
+        absorb_items(&mut app, fresh);
+        assert_eq!(app.view(), [other, selected]);
+        assert_eq!(app.selected(), Some(selected));
     }
 
     #[test]
@@ -5516,14 +6221,21 @@ mod tests {
         // File size and naming sit with the token totals; where the session is sits beside the
         // state, in a second column.
         assert!(rows[at("tokens")].contains("1K file · unnamed"), "{rows:?}");
-        assert_eq!(at("lifelab · main · 5 prompts"), at("not running"), "{rows:?}");
+        assert_eq!(
+            at("lifelab · main · 5 prompts"),
+            at("not running"),
+            "{rows:?}"
+        );
     }
 
     #[test]
     fn a_short_window_keeps_what_you_act_on() {
         let mut app = reading(&numbered(40));
         let rows = body_rows(&mut app, 60, 17).join("\n");
-        assert!(!rows.contains("1K · unnamed"), "file facts go first:\n{rows}");
+        assert!(
+            !rows.contains("1K · unnamed"),
+            "file facts go first:\n{rows}"
+        );
         for kept in ["not running", "recap:", "reply:", "PgDn"] {
             assert!(rows.contains(kept), "{kept}:\n{rows}");
         }
@@ -5576,10 +6288,10 @@ mod tests {
         l.spans.iter().map(|s| s.content.to_string()).collect()
     }
 
-    /// The highlighted session's id, key and how feedback names it.
+    /// The highlighted session's ref, file key and how feedback names it.
     fn highlighted(app: &App) -> (String, String, String) {
         let it = &app.items[app.selected().unwrap()];
-        (it.id.clone(), it.key.clone(), target(it.display_name()))
+        (it.reference(), it.key.clone(), target(it.display_name()))
     }
 
     #[test]
@@ -5629,8 +6341,54 @@ mod tests {
             let f = frame(&mut app, cols, rows).join("\n");
             assert!(f.contains(&format!("reply to {}", &who[..12])), "{cols}x{rows}:\n{f}");
         }
+
         let _ = compose_key(&mut app, kev(KeyCode::Esc, KeyModifiers::NONE), false);
         assert!(app.flash.contains(&who) && app.flash.contains("discarded"), "{:?}", app.flash);
+    }
+
+    #[test]
+    fn a_refresh_cannot_redirect_a_draft_to_another_source_with_the_same_id() {
+        let mut app = fixture(&[ALL_TAB, "sample"]);
+        app.reply_ok = true;
+        app.begin_reply();
+        let reference = app.draft.as_ref().unwrap().0.clone();
+        let original = app.items[0].clone();
+        let mut other = original.clone();
+        other.source = Source::Copilot;
+        other.key = format!("copilot/{}", other.id);
+        other.name = "different conversation".into();
+        other.cwd = Some("/sample/other".into());
+        absorb_items(&mut app, vec![other.clone(), original.clone()]);
+        assert_eq!(app.selected(), Some(1));
+        assert_eq!(app.target_of(&reference), target(original.display_name()));
+        let job = app.start_sending(&reference, "compare samples").unwrap();
+        assert_eq!(job.id, original.id);
+        assert_eq!(job.cwd, original.cwd);
+        assert!(!tab_marks(&app, &other, None)
+            .iter()
+            .any(|s| s.content.contains(SENDING_MARK)));
+        app.on_replied(
+            &job.key,
+            &reference,
+            &job.title,
+            job.body,
+            false,
+            "sample failure",
+        );
+        app.live.insert(
+            original.id.clone(),
+            crate::live::Live {
+                pid: 1234,
+                tty: String::new(),
+                status: "waiting".into(),
+                waiting_for: String::new(),
+            },
+        );
+        assert_eq!(app.waiting_count(), 1);
+        assert!(!app.is_waiting(&other));
+        absorb_items(&mut app, vec![other]);
+        assert!(app.start_sending(&reference, "compare samples").is_none());
+        assert!(app.sending.is_empty());
     }
 
     /// A reply in flight is marked on its tab and in its preview until it lands, wherever you
@@ -5733,7 +6491,7 @@ mod tests {
         let mut app = fixture(&real_tabs());
         let (id, key, who) = highlighted(&app);
         app.toggle_archive();
-        assert!(app.archive.contains(&key, &id));
+        assert!(app.archive.contains(&key, None));
         assert_ne!(highlighted(&app).0, id, "the selection moved off it");
         assert!(app.flash.starts_with(ARCHIVED_TAB), "{:?}", app.flash);
         for part in [who.as_str(), "↑↓ to", "then ^a"] {
@@ -5747,7 +6505,7 @@ mod tests {
         let f = frame(&mut app, 140, 30).join("\n");
         assert!(f.contains("^a restores it"), "{f}");
         app.toggle_archive();
-        assert!(!app.archive.contains(&key, &id));
+        assert!(!app.archive.contains(&key, None));
         assert!(app.flash.contains("unarchived") && app.flash.contains(&who), "{:?}", app.flash);
     }
 
@@ -5892,24 +6650,33 @@ pub mod demo {
         });
         Item {
             id: format!("demo-{n}"),
+            model: (f.source == Source::Copilot).then(|| "sample-model".into()),
+            host_pulled_at: None,
+            background: None,
             key: format!("demo-{n}"),
             file: std::path::PathBuf::new(),
             mtime: NOW - f.ago_min * 60_000,
             size: 8_000 + (n as u64) * 5_300,
             dir: f.project.into(),
             source: f.source,
+            helper_via: None,
+            rollout: None,
             first: Some(f.first.into()),
             first_ts: None,
             cwd: Some(format!("~/code/{}", f.project)),
             branch: Some(if n.is_multiple_of(3) { "main" } else { "feat/limiter" }.into()),
             custom: None,
             ai: Some(f.name.into()),
+            tail_named: false,
             open: f.open,
             open_reason: f.open.then_some(crate::parse::OpenReason::CallToAction),
             recap: recap.clone(),
             recap_ts: None,
             title: Some(f.name.into()),
             name: f.name.into(),
+            alias: None,
+            pinned: false,
+            replies: Default::default(),
             project: f.project.into(),
             hay: format!("{} {} {}", f.name, f.project, f.first).to_lowercase(),
             detail: Some(Detail {
@@ -6095,7 +6862,17 @@ pub mod demo {
                 count: 5,
             },
         ];
-        let items: Vec<Item> = fixtures.iter().enumerate().map(|(n, f)| item(n, f)).collect();
+        let mut items: Vec<Item> = fixtures
+            .iter()
+            .enumerate()
+            .map(|(n, f)| item(n, f))
+            .collect();
+        items[4].pinned = true;
+        items[1].replies = model::Replies {
+            seen: Some(12),
+            reply_end: 44,
+        };
+        items[1].detail.as_mut().unwrap().read_through = Some(44);
 
         // One session stopped on you, one busy: the `◆ waiting` tab and `◉` come from these.
         let mut live = crate::live::LiveMap::new();
@@ -6122,7 +6899,7 @@ pub mod demo {
         // else.
         let mut archive = Archive::default();
         let old = &items[items.len() - 1];
-        archive.toggle(&old.key, &old.id);
+        archive.toggle(&old.key, old.legacy_archive_id());
 
         let (tx, _rx) = mpsc::channel();
         // The receiver is dropped on purpose: nothing in the browser sends on this channel.
@@ -6155,6 +6932,7 @@ pub mod demo {
             issue_cur: 0,
             reply_top: None,
             reply_view: None,
+            displayed: None,
             tx,
         };
         app.tabs = app.tabs_now();
@@ -6239,6 +7017,7 @@ pub mod demo {
                 }
                 out.push('\n');
             }
+            app.acknowledge_displayed(|_, _, _| Ok(())); // page memory only
             out
         })
     }
@@ -6275,28 +7054,28 @@ pub mod demo {
         app.say(Tone::Warning, format!("browser demo: {what}"));
     }
 
-    fn agent(source: Source) -> &'static str {
-        match source {
-            Source::Claude => "claude",
-            Source::Copilot => "copilot",
-        }
-    }
-
     /// `↵` / `^o` / `^n`, which all start or switch to an agent process.
     fn launch_key(app: &mut App, key: &str) {
+        if key != "^n" && app.refuse_background(crate::jobs::OPEN) {
+            return;
+        }
         let Some(i) = app.selected() else { return };
         let it = &app.items[i];
         let who = target(it.display_name());
         let cwd = it.cwd.clone().unwrap_or_default();
-        let what = match (key, app.live.get(&it.id)) {
+        let what = match (key, it.live(&app.live)) {
             ("^n", _) => format!("nothing started · ^n starts a new claude in {cwd}"),
             ("↵", Some(live)) => format!(
-                "{who} is running ({}) · in Ghostty ↵ switches to its terminal",
+                "{who} is running ({}) · ↵ can switch to its Ghostty tty or same-session Rex pane",
                 running_where(live)
             ),
             ("↵", None) => format!(
-                "nothing resumed · ↵ runs {} --resume for {who} in {cwd}",
-                agent(it.source)
+                "nothing resumed · ↵ runs {} for {who} in {cwd}",
+                match it.source {
+                    Source::Codex => "codex resume".into(),
+                    Source::Agy => "agy --conversation".into(),
+                    s => format!("{} --resume", s.as_str()),
+                }
             ),
             _ => format!("no window opened · under Ghostty ^o resumes {who} in a new window"),
         };
@@ -6323,6 +7102,8 @@ pub mod demo {
                     d.and_then(|d| d.last.as_deref()),
                     d.and_then(|d| d.recap.as_deref()),
                     d.and_then(|d| d.reply.as_deref()),
+                    d.filter(|_| it.source == Source::Agy)
+                        .and_then(|d| d.summary.as_deref()),
                 ]
                 .into_iter()
                 .flatten()
@@ -6429,17 +7210,24 @@ pub mod demo {
             // A session with nothing to follow gets the terminal's own refusal; only the
             // follow itself needs a transcript the browser does not have.
             "^t" => {
-                let running = app.selected().is_some_and(|i| {
-                    app.items[i].source == Source::Claude && app.live.contains_key(&app.items[i].id)
-                });
+                let running = app
+                    .selected()
+                    .is_some_and(|i| app.items[i].is_running(&app.live));
                 if running {
                     browser_cannot(app, "no live transcript to follow · ^t tails this ◉ session, read-only".into());
                 } else {
                     app.toggle_follow();
                 }
             }
-            "^k" => browser_cannot(app, "nothing ended · ^k ends a claude idle over 48h, after a second ^k".into()),
-            "Tab" | "^e" => app.expand = !app.expand,
+            "^k" => {
+                if !app.refuse_background(crate::jobs::MANAGED) {
+                    browser_cannot(
+                        app,
+                        "nothing ended · ^k ends a claude idle over 48h, after a second ^k".into(),
+                    );
+                }
+            }
+            "Tab" | "^e" => app.toggle_expand(),
             "PageDown" => app.scroll_reply(true),
             "PageUp" => app.scroll_reply(false),
             "ArrowUp" => app.step_project(-1),

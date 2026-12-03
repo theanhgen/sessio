@@ -9,6 +9,153 @@
   helper app launchd keeps running; the macOS release archives, npm packages and Homebrew
   formula ship it next to `sessio`.
 
+## 1.8.0 - 2026-12-03
+
+- Inside Rex, `↵` switches to a pane in the same Rex session when its process information
+  confirms the attached Claude's pid. Otherwise sessio keeps the existing second-Enter guard.
+- Session rows show recorded models when known and distinguish a host's last successful pull
+  from transcript age. `sessions doctor [--json]` explains local history and command availability;
+  empty lists suggest a next step.
+- Browse Antigravity CLI conversations with `ls --source agy`, search their titles and previews
+  with `find`, and resume with `agy --conversation <id>`. `show` displays the saved summary,
+  even without a body file. These local, read-only rows add `summary_only: true` to JSON;
+  `find --text` matches saved titles and previews, never bodies. Untitled agy runs join
+  Codex companions in `⚙ helpers`: up to 300 helpers are browsable **in addition to**
+  the newest 300 ordinary sessions. `--source agy`, `--helpers`, exact refs and text
+  hits include them. They have no transcript tail or live status.
+- `sessions resume --check <ref>` reports where to resume without opening anything: here, in an
+  existing terminal, or through `claude agents`. It flags a missing folder; with `--host` it
+  prints the command to run on the other Mac. Add `--json` for a machine-readable verdict.
+  Missing, non-directory or unreadable local folders exit `1` and still print the report.
+- `✦` marks a new assistant reply since you last previewed a local session, even across dashboard
+  restarts. Session JSON rows add `new_reply`; CLI reads report it without marking anything seen.
+- `sessions pin <ref>` bookmarks a local session without starting it. `ls --pinned` and the
+  dashboard's `★ pinned` collection find it past the newest 300 sessions. Archive hides a
+  bookmark; only `unpin` removes it. Session JSON rows add `pinned`.
+- `sessions ls --repo` lists sessions across the current local Git repo's worktrees, including
+  their subfolders, without mixing in separate clones. JSON rows add `git_common_dir` and
+  `worktree_root` alongside the recorded `cwd`. Pulled copies are not probed.
+- Claude Code companion runs (`via claude`) and non-interactive `codex exec` runs (`via exec`)
+  now have their own `⚙ helpers` collection. `ls` and `find` omit them by default;
+  `--helpers` includes them alongside ordinary sessions.
+  `--source codex`, an exact id/ref and full-text search also include matching helpers.
+  Their JSON rows add `"helper": true`; `show`, `tail` and `resume` still take the same ref.
+- Claude background jobs now show their state on matching transcripts. A blocked job joins
+  `◆ waiting` with its question; `↵` points to `claude agents` instead of starting another
+  worker. Reports older than seven days or superseded by a transcript write are ignored.
+  `SESSIO_AGENTS=0` disables job detection. JSON rows add `background` only when observed.
+- `find` and the dashboard filter now match branch, working directory and source. A complete
+  id or `source:id` ranks first, then an exact alias. `ls` and `find` accept `--source claude`,
+  `copilot` or `codex`; `find --text` can search just that agent's transcripts.
+- `sessions name <ref> "label"` sets a private alias; `sessions name <ref> --clear` removes it.
+  The dashboard and `find` match both the alias and the native title. JSON session rows add
+  `alias` without changing `title`, and the agent's own files stay untouched.
+- `sessions reply --json <ref> "<message>"` returns the full session ref and the answer from
+  one Claude turn. If Claude started but the answer was lost, the outcome is `unknown`: inspect
+  `sessions tail <ref>` before considering another send. sessio never retries the turn for you.
+- `sessions tail <ref> [-n N] [--json]` shows the last conversation entries with speakers and
+  event times. It reads backward as needed, up to 16 MiB, for Claude, Copilot, Codex or a pulled Claude
+  copy (`--host`), without attaching to a process. Consecutive tool calls count as one entry
+  so that a burst of calls doesn't push the conversation out of view.
+- **Codex CLI sessions join the list.** Browse and search dated rollouts, see prompts, replies
+  and token usage, and resume with `codex resume <id>` in the recorded folder. The dashboard
+  tags helper runs by launcher. No SQLite dependency or writes to Codex's store.
+- **Target the right session when agents share an id.** `show`, `resume`, `reply`, `archive`,
+  `unarchive` and `kill` accept `claude:<id>` and `copilot:<id>`. Unique bare prefixes still
+  work; ambiguous ones list qualified candidates. `ls` prints unambiguous abbreviations and
+  JSON session rows add the full `ref`, with `--host` still separate for pulled copies.
+  A matching id no longer gives a Copilot row a Claude session's process or reply state.
+- `ls`, `find` and the dashboard now pick up a Claude `/rename` in the last 64 KiB of a long
+  transcript without waiting for the preview. If that stretch has several renames, the last wins.
+
+## 1.7.0 - 2026-11-11
+
+### Added
+
+- **Read what happened on your other Mac.** `sessions pull <host>` copies another machine's Claude
+  Code transcripts here over ssh (the last 14 days by default, `--days 0` for all), into
+  `~/.claude/.sessio/hosts/<host>/`, owner-only. The only thing it runs over there is a `find`, and
+  a transcript the other machine later deletes stays in the copy. `--host <host>` then points `ls`,
+  `find`, `show`, `digest` and the dashboard at that copy, read-only: resume, reply, archive,
+  `^k`, `^g`, `^o` and `^n` are refused, and nothing on this machine (its git folders, its
+  running processes) is read as the other machine's state. `sessions pull` with no host lists the
+  ones pulled before and when.
+- **`sessions digest`: what happened, per project.** For each session with something typed or
+  written in the window (`--since 1d` by default; `30m`, `12h`, `2d`, `1w`, `today`), its recap,
+  the prompts from that window with their times, and the files Claude edited or wrote. Opening a
+  session without typing in it (a layout restore) does not count, and a session's age is its last
+  prompt or write. Pastes show as `[pasted N lines]`, a prompt sent twice in a row once, and
+  temporary files are left out. On a pulled copy, a window reaching past what the pull copied
+  says so. Takes `-p`, `--here`, `-n`, `--json` and `--host`.
+
+### Fixed
+
+- **`find --text` and `^f` match the conversation, not the context around it.** Every transcript
+  also carries what the agent injects: the skill and tool lists, CLAUDE.md, `<system-reminder>`
+  blocks, copies of each API request (and for Copilot CLI, `system.*` and `model.*` events).
+  A word from those, such as a skill's name, matched nearly every session: `card-reconcile`
+  matched 153 of 170 here, and now matches the 12 that used it. ripgrep still finds the
+  candidates; each is then read, and a match counts only in prompts, replies, tool calls and
+  their output, titles, and prompts queued while the agent was busy.
+
+## 1.6.1 - 2026-11-09
+
+### Fixed
+
+- **Restore never closes a window with something running in it.** A program whose name ends in
+  "login" (`docker-credential-ecr-login`, `aws-sso-login`) was mistaken for the `login` that
+  starts a shell, so its window counted as unused; and a pane whose tty Ghostty couldn't report
+  counted as empty. Only `login` itself is left out now, and a pane without a readable tty keeps
+  its window open.
+- **Look-alike windows no longer swap desktops on save.** Two windows with the same title, one on
+  another desktop, could be matched the wrong way round, so each was saved with the other's
+  desktop and frame. When the title can't tell them apart, each is now placed by the window
+  server instead.
+- **A tabbed window on another desktop keeps its frame** when two of its tabs share a title.
+
+## 1.6.0 - 2026-11-09
+
+### Added
+
+- **Windows come back on their own desktops.** `layout save` records which Mission Control
+  desktop each Ghostty window is on, and `layout restore` switches to it (with its "Switch to
+  Desktop N" shortcut) before opening the window, then returns to the desktop you started on.
+  `layout show` prints `(Desktop N)` per window. A desktop whose shortcut is off is reported and
+  its window opens where you are. Layouts saved before this restore as they did.
+- **Restore closes Ghostty's leftover windows.** After a reboot Ghostty reopens its windows as
+  empty shells next to the ones `restore` rebuilds. Restore now closes every window it didn't make
+  in which every pane is a shell at its prompt with nothing running, and names them; a window with
+  anything running in any pane stays.
+
+### Fixed
+
+- **Windows on another desktop keep their frame.** Accessibility lists only the windows on the
+  desktop on screen, so a save lost the position and size of the rest. They now come from the
+  window server, and their splits from the last save when the tab's panes are unchanged.
+
+## 1.5.3 - 2026-11-01
+
+### Fixed
+
+- **An open dashboard no longer eats a quarter of a core.** Every 2s refresh read the head and tail
+  of up to 300 transcripts again, whether or not they had changed, which kept a dashboard left open
+  in a tab at 25-29% CPU and cost real battery on a laptop. A transcript is now read again only
+  when its modified time or size changes (for a Copilot session, also its `workspace.yaml`). The
+  same dashboard, idle over the same sessions, measured 3.1%. New and updated sessions still appear
+  on the next refresh.
+
+## 1.5.2 - 2026-10-28
+
+### Changed
+
+- **The agent skill ships with every install.** Homebrew installs it under
+  `$(brew --prefix)/share/sessio/skills/sessio` (`brew info sessio` says how to link it), and
+  each release archive carries `skills/sessio/`; until now only npm had it.
+- **The skill checks a restore instead of trusting it.** Before restoring it compares
+  `layout.json` with `layout.prev.json` and picks the one that holds the sessions you mean; after,
+  it confirms every restored session is running, looks at any pane stuck at startup (an iCloud
+  placeholder settings file is a common cause), and saves the layout again once all is open.
+
 ## 1.5.1 - 2026-10-27
 
 ### Fixed

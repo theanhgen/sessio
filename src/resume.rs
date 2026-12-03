@@ -19,15 +19,14 @@ pub fn resume_argv(source: Source, id: &str) -> Vec<String> {
         // `--resume` takes an optional value, so it is attached with `=`: a separate word could be
         // read as something else.
         Source::Copilot => vec!["copilot".into(), format!("--resume={id}")],
+        Source::Codex => vec!["codex".into(), "resume".into(), id.into()],
+        Source::Agy => vec!["agy".into(), "--conversation".into(), id.into()],
     }
 }
 
 /// The program name, for messages.
 pub fn program(source: Source) -> &'static str {
-    match source {
-        Source::Claude => "claude",
-        Source::Copilot => "copilot",
-    }
+    source.as_str()
 }
 
 /// What a new window runs: a *login* shell that `cd`s into the session's folder and execs
@@ -347,6 +346,8 @@ pub fn manual_command(cwd: Option<&Path>, source: Source, id: &str) -> String {
     let run = match source {
         Source::Claude => format!("claude --resume {}", shell_quote(id)),
         Source::Copilot => format!("copilot --resume={}", shell_quote(id)),
+        Source::Codex => format!("codex resume {}", shell_quote(id)),
+        Source::Agy => format!("agy --conversation {}", shell_quote(id)),
     };
     format!("cd -- {} && {run}", shell_quote(&dir))
 }
@@ -404,7 +405,7 @@ mod tests {
         let cwd = tmp.join("a b");
         std::fs::create_dir_all(&bin).unwrap();
         std::fs::create_dir_all(&cwd).unwrap();
-        for name in ["claude", "copilot"] {
+        for name in ["claude", "copilot", "codex"] {
             let fake = bin.join(name);
             std::fs::write(&fake, format!("#!/bin/sh\npwd -P\necho {name} \"$@\"\n")).unwrap();
             std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -422,12 +423,14 @@ mod tests {
             String::from_utf8_lossy(&out.stdout).into_owned()
         };
         let (claude, copilot) = (run(Source::Claude), run(Source::Copilot));
+        let codex = run(Source::Codex);
         let want = cwd.canonicalize().unwrap();
         let _ = std::fs::remove_dir_all(&tmp);
 
         let here = want.to_string_lossy();
         assert_eq!(claude.lines().collect::<Vec<_>>(), [here.as_ref(), "claude --resume abc-123"]);
         assert_eq!(copilot.lines().collect::<Vec<_>>(), [here.as_ref(), "copilot --resume=abc-123"]);
+        assert_eq!(codex.lines().collect::<Vec<_>>(), [here.as_ref(), "codex resume abc-123"]);
     }
 
     #[cfg(unix)]

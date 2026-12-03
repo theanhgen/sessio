@@ -27,13 +27,13 @@ jobs:
       matrix:
         include:
           - target: aarch64-apple-darwin
-            os: macos-14
+            os: macos-15
           # Built on the arm64 image, not macos-13: that is GitHub's last Intel image, its queue
           # runs to tens of minutes, and it is on the way out. Apple's toolchain cross-compiles
           # x86_64 from arm64 natively, so only the test and smoke steps are given up — both of
           # which the aarch64-apple-darwin job already runs against the same source.
           - target: x86_64-apple-darwin
-            os: macos-14
+            os: macos-15
             cross: true
           - target: x86_64-unknown-linux-gnu
             os: ubuntu-22.04
@@ -218,12 +218,14 @@ jobs:
             stage=$(mktemp -d)
             # upload-artifact does not keep the executable bit.
             install -m 755 "$dir/sessio" "$stage/sessio"
-            files=(sessio README.md LICENSE)
+            files=(sessio README.md LICENSE skills)
             if [[ "$target" == *-apple-darwin ]]; then
               install -m 755 "$dir/sessio-focus" "$stage/sessio-focus"
               files+=(sessio-focus)
             fi
             cp README.md LICENSE "$stage/"
+            # The agent skill ships with every install, not only npm.
+            cp -R skills "$stage/"
             tar -czf "dist/$name" -C "$stage" "${files[@]}"
             (cd dist && sha256sum "$name" > "$name.sha256")
           done
@@ -321,6 +323,14 @@ jobs:
               bin.install "sessio-focus" if File.exist?("sessio-focus")
               # The command the README and --help use; npm installs it under both names too.
               bin.install_symlink "sessio" => "sessions"
+              pkgshare.install "skills"
+            end
+
+            def caveats
+              <<~EOS
+                The agent skill is in #{opt_pkgshare}/skills/sessio. Link it into Claude Code:
+                  ln -s #{opt_pkgshare}/skills/sessio ~/.claude/skills/sessio
+              EOS
             end
 
             test do

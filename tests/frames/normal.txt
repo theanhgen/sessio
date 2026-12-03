@@ -20,7 +20,7 @@
 === 80x24 ===
  projects  │ ↵ resume · ^r reply · ◆ 1 waiting on you · ? help · esc quit
  ⌂ everyt… │ 🔍 ▏  type to filter
- ⏸ open    │ 5/7 ‹4 ○dark mode tokens│○copilot triage flaky…│ +1›
+ ⏸ open    │ 5/7 ‹2 ◉refactor the…│○▶ship the…│○dark mode tokens│ +2›
  ◆ waiting │ ───────────────────────────────────────────────────────────────────
  ╌╌╌╌╌╌╌╌  │ dark mode tokens
  web-app   │    ○ recently updated · 15h ago · not running
@@ -45,7 +45,7 @@
 === 104x26 ===
  ↑↓ projects 24h all  │ ←→ session · ↵ resume · ^r reply · ◆ 1 waiting on you · ? help · esc quit
  ⌂ everything  6   7  │ 🔍 ▏  type to filter
- ⏸ open        2   3  │ 5/7 ‹3 ○▶ship the…│○dark mode tokens│○copilot triage flaky…│ +1›
+ ⏸ open        2   3  │ 5/7 ‹4 ○dark mode tokens│○copilot triage flaky… · sample-model│ +1›
  ◆ waiting     1   1  │ ────────────────────────────────────────────────────────────────────────────────
  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │ dark mode tokens
  web-app       2   2  │    ○ recently updated · 15h ago · not running   web-app · main · 6 prompts
@@ -72,7 +72,7 @@
 === 160x40 ===
  ↑↓ projects  24h all  │ ←→ session · type · ⇥ expand-reply · ↵ resume · ^r reply · ^g issues · ◆ 1 waiting on you · ? help · esc quit
  ⌂ everything   6   7  │ 🔍 ▏  type to filter
- ⏸ open         2   3  │ 5/7 ◆fix login…│●▶add rate…│◉refactor the…│○▶ship the…│○dark mode tokens│○copilot triage flaky…│▶write onboarding…│
+ ⏸ open         2   3  │ 5/7 ◆fix login…│●▶add rate…│◉refactor the…│○▶ship the…│○dark mode tokens│○copilot triage flaky… · sample-model│▶write onboarding…│
  ◆ waiting      1   1  │ ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  │ dark mode tokens
  web-app        2   2  │    ○ recently updated · 15h ago · not running   web-app · main · 6 prompts

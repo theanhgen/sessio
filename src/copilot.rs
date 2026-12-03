@@ -21,7 +21,7 @@ use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 use crate::discover::{mtime_ms, Row, Source};
-use crate::parse::{line_str, Detail, Head, Tail, TAIL_WINDOW};
+use crate::parse::{line_str, Detail, Head, Tail, Who, TAIL_WINDOW};
 use crate::safety::{js_trim, sanitize, valid_path};
 
 /// Archive/search keys for Copilot sessions live under this prefix, so they can never collide
@@ -65,6 +65,7 @@ pub fn scan(root: &Path) -> Vec<Row> {
             file,
             dir: String::new(),
             source: Source::Copilot,
+            summary: None,
         });
     }
     rows.sort_by_key(|r| std::cmp::Reverse(r.mtime));
@@ -98,6 +99,12 @@ pub struct Workspace {
     pub name: Option<String>,
     /// Whether the user named the session (`/rename`); otherwise Copilot generated the name.
     pub user_named: bool,
+}
+
+/// When the workspace file beside `events` last changed; a rename reaches it, not `events.jsonl`.
+pub fn workspace_mtime(events: &Path) -> Option<i64> {
+    let meta = fs::metadata(events.parent()?.join(WORKSPACE)).ok()?;
+    Some(crate::discover::mtime_ms(&meta))
 }
 
 pub fn workspace(events: &Path) -> Workspace {
@@ -217,8 +224,8 @@ fn human_prompt(o: &Value) -> Option<String> {
 }
 
 /// The main agent's visible answer: skips tool-call-only turns and sub-agent messages.
-fn assistant_reply(o: &Value) -> Option<String> {
-    if str_at(o, &["type"]) != Some("assistant.message") {
+pub(crate) fn assistant_reply(o: &Value) -> Option<String> {
+    if str_at(o, &["type"]) != Some("assistant.message") || !o["agentId"].is_null() {
         return None;
     }
     let data = o.get("data")?;
@@ -228,6 +235,22 @@ fn assistant_reply(o: &Value) -> Option<String> {
     let text = sanitize(data.get("content")?.as_str()?);
     let t = js_trim(&text);
     (!t.is_empty()).then(|| t.to_string())
+}
+
+pub(crate) fn tail_entry(o: &Value) -> Option<(Who, String)> {
+    let data = &o["data"];
+    if !data["parentToolCallId"].is_null() || !o["agentId"].is_null() {
+        return None;
+    }
+    match o["type"].as_str()? {
+        "user.message" => Some((Who::You, human_prompt(o)?)),
+        "assistant.message" => Some((Who::Assistant, assistant_reply(o)?)),
+        "tool.execution_start" => {
+            let name = sanitize(data["toolName"].as_str()?);
+            (!name.trim().is_empty()).then(|| (Who::Tool, name.trim().into()))
+        }
+        _ => None,
+    }
 }
 
 fn task_summary(o: &Value) -> Option<String> {
@@ -282,6 +305,19 @@ fn apply_workspace_title(ws: &Workspace, custom: &mut Option<String>, ai: &mut O
     }
 }
 
+fn model_event(o: &Value) -> Option<String> {
+    if !o["agentId"].is_null() || !o["data"]["parentToolCallId"].is_null() {
+        return None;
+    }
+    let key = match o["type"].as_str()? {
+        "session.start" => "selectedModel",
+        "session.model_change" => "newModel",
+        "assistant.message" => "model",
+        _ => return None,
+    };
+    crate::parse::model_label(&o["data"][key])
+}
+
 /// Light read for the list: the workspace file, then `events.jsonl` only up to the first prompt.
 pub fn head(events: &Path) -> Head {
     let ws = workspace(events);
@@ -300,8 +336,11 @@ pub fn head(events: &Path) -> Head {
             Ok(_) => {}
         }
         let line = line_str(&buf);
-        if is(&line, "session.start") && (h.cwd.is_none() || h.branch.is_none()) {
+        if is(&line, "session.start") || is(&line, "session.model_change") {
             if let Ok(o) = serde_json::from_str::<Value>(&line) {
+                if let Some(model) = model_event(&o) {
+                    h.model = Some(model);
+                }
                 if h.cwd.is_none() {
                     h.cwd = str_at(&o, &["data", "context", "cwd"]).and_then(valid_path);
                 }
@@ -352,6 +391,12 @@ pub fn tail(events: &Path) -> Tail {
                     t.recap_ts = ts(&o);
                 }
             }
+        } else if line.contains("\"newModel\"") || line.contains("\"model\"") {
+            if let Ok(o) = serde_json::from_str::<Value>(&line) {
+                if let Some(model) = model_event(&o) {
+                    t.model = Some(model);
+                }
+            }
         }
     }
     t
@@ -368,12 +413,18 @@ pub fn detail(events: &Path) -> Detail {
     };
     let mut reader = BufReader::with_capacity(256 * 1024, file);
     let mut buf = Vec::with_capacity(8192);
+    let mut end = 0;
     loop {
         buf.clear();
         match reader.read_until(b'\n', &mut buf) {
-            Ok(0) | Err(_) => break,
+            Ok(0) => {
+                d.read_through.get_or_insert(0);
+                break;
+            }
+            Err(_) => break,
             Ok(_) => {}
         }
+        end += buf.len() as u64;
         let line = line_str(&buf);
         let parse = || serde_json::from_str::<Value>(&line).ok();
         if is(&line, "user.message") {
@@ -388,10 +439,14 @@ pub fn detail(events: &Path) -> Detail {
                     d.last_ts = ts(&o);
                 }
             }
-        } else if is(&line, "assistant.message") {
+        } else if line.contains("\"assistant.message\"") {
             if let Some(o) = parse() {
+                if let Some(model) = model_event(&o) {
+                    d.model = Some(model);
+                }
                 if let Some(text) = assistant_reply(&o) {
                     d.reply = Some(text);
+                    d.read_through = Some(end);
                     d.reply_ts = ts(&o);
                 }
             }
@@ -409,9 +464,14 @@ pub fn detail(events: &Path) -> Detail {
                     d.summary_ts = ts(&o);
                 }
             }
-        } else if d.cwd.is_none() && is(&line, "session.start") {
+        } else if is(&line, "session.start") || is(&line, "session.model_change") {
             if let Some(o) = parse() {
-                d.cwd = str_at(&o, &["data", "context", "cwd"]).and_then(valid_path);
+                if let Some(model) = model_event(&o) {
+                    d.model = Some(model);
+                }
+                if d.cwd.is_none() {
+                    d.cwd = str_at(&o, &["data", "context", "cwd"]).and_then(valid_path);
+                }
                 if d.branch.is_none() {
                     d.branch = str_at(&o, &["data", "context", "branch"])
                         .filter(|b| !b.is_empty())
