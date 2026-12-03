@@ -994,6 +994,163 @@ fn filters_narrow_the_list() {
 }
 
 #[test]
+fn repo_scope_uses_git_identity_and_keeps_each_checkout_and_recorded_cwd() {
+    let f = Fixture::new("repo");
+    let main = f.work("beta");
+    let linked = f.work("review tree");
+    let clone = main.join("independent/beta");
+    let git = |args: &[&str]| {
+        let out = Command::new("git")
+            .current_dir(&main)
+            .env("HOME", f.home())
+            .args([
+                "-c",
+                "core.hooksPath=/dev/null",
+                "-c",
+                "user.name=Sample",
+                "-c",
+                "user.email=sample@example.invalid",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}: {}", stderr(&out));
+    };
+    git(&["commit", "-q", "--allow-empty", "-m", "fixture"]);
+    git(&[
+        "worktree",
+        "add",
+        "-q",
+        "--detach",
+        linked.to_str().unwrap(),
+    ]);
+    git(&["clone", "-q", ".", clone.to_str().unwrap()]);
+    let sub = linked.join("src");
+    fs::create_dir(&sub).unwrap();
+    let alias = f.work("linked by symlink");
+    std::os::unix::fs::symlink(&sub, &alias).unwrap();
+    rollout(
+        &f,
+        "01",
+        D,
+        &[
+            json!({"type":"session_meta","payload":{"cwd":alias,"git":{"branch":"recorded-branch"}}}),
+            codex_message("user", "input_text", "Read the sample"),
+        ],
+    );
+    let gone = linked.join("removed");
+    for (id, cwd) in [(R1, &clone), (R2, &gone)] {
+        f.transcript(
+            id,
+            cwd,
+            5,
+            &[user("Another session", cwd, "2026-09-01T10:00:00Z")],
+        );
+    }
+
+    let list = |dir: &Path, args: &[&str]| {
+        let out = f
+            .cmd(args)
+            .current_dir(dir)
+            // Inherited checkout overrides must not give an unrelated cwd a match.
+            .env("GIT_DIR", main.join(".git"))
+            .env("GIT_WORK_TREE", &main)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}: {}", stderr(&out));
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let rows = |dir: &Path, args: &[&str]| serde_json::from_str::<Value>(&list(dir, args)).unwrap();
+    for dir in [&main, &sub] {
+        let rows = rows(dir, &["ls", "--repo", "--json"]);
+        assert_eq!(rows.as_array().unwrap().len(), 2, "{rows}");
+        assert_eq!(rows[0]["ref"], format!("codex:{D}"));
+        assert_eq!(rows[1]["id"], B);
+        assert_eq!(rows[0]["git_common_dir"], json!(main.join(".git")));
+        assert_eq!(rows[0]["git_common_dir"], rows[1]["git_common_dir"]);
+        assert_eq!(rows[0]["worktree_root"], json!(linked));
+        assert_eq!(rows[1]["worktree_root"], json!(main));
+        assert_eq!(rows[0]["cwd"], json!(alias));
+        assert_eq!(rows[0]["branch"], "recorded-branch");
+    }
+    let filtered = rows(
+        &linked,
+        &["ls", "--repo", "--source", "claude", "-n", "1", "--json"],
+    );
+    assert_eq!(filtered.as_array().unwrap().len(), 1);
+    assert_eq!(filtered[0]["id"], B, "apply the limit within the scope");
+    assert_eq!(rows(&clone, &["ls", "--repo", "--json"])[0]["id"], R1);
+    let plain = list(&sub, &["ls", "--repo"]);
+    assert!(
+        plain
+            .lines()
+            .next()
+            .unwrap()
+            .contains(linked.to_str().unwrap()),
+        "{plain}"
+    );
+    let historical = f.json(&["show", R2, "--json"]);
+    assert_eq!(historical["cwd"], json!(gone));
+    assert!(historical.get("worktree_root").is_none());
+}
+
+#[test]
+fn repo_scope_never_guesses_or_probes_a_pulled_path() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = Fixture::new("repo-scope");
+    let outside = f.run(&["ls", "--repo", "--json"]);
+    assert_eq!(outside.status.code(), Some(1));
+    assert!(outside.stdout.is_empty() && stderr(&outside).contains("local checkout"));
+
+    let path = f.work("beta");
+    let copy = f
+        .root
+        .join("claude/.sessio/hosts/sample-peer/projects/beta");
+    fs::create_dir_all(&copy).unwrap();
+    let line = user("Remote session", &path, "2026-09-01T10:00:00Z");
+    fs::write(copy.join(format!("{A}.jsonl")), format!("{line}\n")).unwrap();
+    let bin = f.root.join("bin");
+    fs::create_dir(&bin).unwrap();
+    fs::write(
+        bin.join("git"),
+        "#!/bin/sh\ntouch \"$GIT_CALLED\"\nexit 1\n",
+    )
+    .unwrap();
+    fs::set_permissions(bin.join("git"), fs::Permissions::from_mode(0o755)).unwrap();
+    let called = f.root.join("git-called");
+    let run = |args: &[&str]| {
+        f.cmd(args)
+            .current_dir(&path)
+            .env("GIT_CALLED", &called)
+            .env(
+                "PATH",
+                format!("{}:{}", bin.display(), std::env::var("PATH").unwrap()),
+            )
+            .output()
+            .unwrap()
+    };
+    let remote = run(&["ls", "--host", "sample-peer", "--json"]);
+    assert!(remote.status.success(), "{}", stderr(&remote));
+    let copy = &serde_json::from_slice::<Value>(&remote.stdout).unwrap()[0];
+    assert_eq!(copy["cwd"], json!(path));
+    assert!(copy.get("git_common_dir").is_none());
+    for args in [
+        &["ls", "--repo", "--host", "sample-peer"][..],
+        &["ls", "--here", "--repo"],
+        &["ls", "--repo", "-p", "beta"],
+        &["find", "--repo", "sample"],
+    ] {
+        let out = run(args);
+        assert_eq!(out.status.code(), Some(2), "{args:?}: {}", stderr(&out));
+        assert!(stderr(&out).contains("--repo"));
+    }
+    assert!(
+        !called.exists(),
+        "pulled rows and invalid scopes must never run git"
+    );
+}
+
+#[test]
 fn find_ranks_titles_and_text_search_reads_the_bodies() {
     let f = Fixture::new("find");
     assert_eq!(f.ids(&["find", "--json", "parser"]), [A]);

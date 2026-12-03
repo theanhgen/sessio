@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 /// WIP doesn't change fast; re-check at most this often.
 const TTL: Duration = Duration::from_secs(30);
-/// Bound on a single `git status`, so a huge or networked repo can't wedge a worker.
+/// Bound on a single Git command, so a huge or networked repo can't wedge a worker.
 const TIMEOUT: Duration = Duration::from_secs(2);
 /// Checks run on a fixed pool rather than a thread per directory. A browse across 300 sessions
 /// can touch a hundred distinct repos; one OS thread and one `git` process each would spike CPU
@@ -66,18 +66,78 @@ pub fn settle(cwds: &[&str]) {
             .filter(|c| !matches!(s.cache.get(*c), Some((_, at)) if at.elapsed() < TTL))
             .collect()
     };
+    for_cwds(&todo, |cwd| {
+        let result = Path::new(cwd).exists() && run_status(cwd);
+        let mut s = state().lock().expect("git cache is never poisoned");
+        s.cache.insert(cwd.to_string(), (result, Instant::now()));
+    });
+}
+
+fn for_cwds<'a>(cwds: &[&'a str], visit: impl Fn(&'a str) + Sync) {
     let next = std::sync::atomic::AtomicUsize::new(0);
     std::thread::scope(|scope| {
-        for _ in 0..WORKERS.min(todo.len()) {
+        for _ in 0..WORKERS.min(cwds.len()) {
             scope.spawn(|| loop {
                 let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                let Some(cwd) = todo.get(i) else { break };
-                let result = Path::new(cwd).exists() && run_status(cwd);
-                let mut s = state().lock().expect("git cache is never poisoned");
-                s.cache.insert(cwd.to_string(), (result, Instant::now()));
+                let Some(cwd) = cwds.get(i) else { break };
+                visit(cwd);
             });
         }
     });
+}
+
+#[derive(Clone, serde::Serialize)]
+pub struct Worktree {
+    pub git_common_dir: String,
+    pub worktree_root: String,
+}
+
+fn worktree(cwd: &Path) -> Option<Worktree> {
+    // A missing or relative transcript path is not a request to check sessio's own directory.
+    if !cwd.is_absolute() {
+        return None;
+    }
+    let out = git_output(
+        cwd,
+        &[
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-common-dir",
+            "--show-toplevel",
+        ],
+    )?;
+    // Do not trim spaces off real paths or guess where a path containing a newline ended.
+    let (common, root) = out.strip_suffix('\n')?.split_once('\n')?;
+    // --path-format=absolute asks Git for canonical absolute paths.
+    if root.contains('\n') || !Path::new(common).is_absolute() || !Path::new(root).is_absolute() {
+        return None;
+    }
+    Some(Worktree {
+        git_common_dir: common.into(),
+        worktree_root: root.into(),
+    })
+}
+
+/// One CLI observation per distinct recorded cwd, including failures. Only known members of
+/// the calling worktree's repository enter the result; neither branch nor project label is an id.
+pub fn repo_worktrees<'a>(
+    current: &Path,
+    cwds: impl Iterator<Item = &'a str>,
+) -> Option<HashMap<&'a str, Worktree>> {
+    let anchor = worktree(current)?;
+    let unique: HashSet<_> = cwds.collect();
+    let members = Mutex::new(HashMap::new());
+    for_cwds(&unique.into_iter().collect::<Vec<_>>(), |cwd| {
+        let tree = if Path::new(cwd) == current {
+            Some(anchor.clone())
+        } else {
+            worktree(Path::new(cwd))
+        };
+        if let Some(tree) = tree.filter(|t| t.git_common_dir == anchor.git_common_dir) {
+            members.lock().unwrap().insert(cwd, tree);
+        }
+    });
+    Some(members.into_inner().unwrap())
 }
 
 /// The work queue feeding the fixed worker pool, started on first use.
@@ -120,15 +180,25 @@ fn spawn_refresh(s: &mut State, cwd: &str) {
 /// `git status --porcelain` — not a bare `.git` check, so sessions started in a repo subdir are
 /// still detected. Any failure counts as clean, matching the JS `!err && stdout.trim().length`.
 fn run_status(cwd: &str) -> bool {
-    let Ok(mut child) = Command::new("git")
-        .args(["-C", cwd, "status", "--porcelain"])
+    git_output(Path::new(cwd), &["status", "--porcelain"]).is_some_and(|s| !s.trim().is_empty())
+}
+
+fn git_output(cwd: &Path, args: &[&str]) -> Option<String> {
+    let mut child = Command::new("git")
+        .arg("--no-optional-locks")
+        .arg("-C")
+        .arg(cwd)
+        .args(args)
+        // Inspect this folder even if sessio itself was started from a Git hook.
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_COMMON_DIR")
+        .env_remove("GIT_INDEX_FILE")
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .stdin(Stdio::null())
         .spawn()
-    else {
-        return false;
-    };
+        .ok()?;
 
     // Drain the pipe while waiting, not after: a working tree dirty enough to fill the OS pipe
     // buffer blocks `git` on write, so a child polled with nobody reading never exits and every
@@ -147,7 +217,7 @@ fn run_status(cwd: &str) -> bool {
         match child.try_wait() {
             Ok(Some(status)) => {
                 if !status.success() {
-                    return false;
+                    return None;
                 }
                 break;
             }
@@ -156,10 +226,10 @@ fn run_status(cwd: &str) -> bool {
                 let _ = child.wait();
                 // Not joined: killing the child closes the pipe and the reader ends on its own,
                 // and TIMEOUT must bound this call whatever the reader is doing.
-                return false;
+                return None;
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(10)),
-            Err(_) => return false,
+            Err(_) => return None,
         }
     }
 
@@ -167,10 +237,9 @@ fn run_status(cwd: &str) -> bool {
     // itself close the write end — a grandchild that inherited the descriptor holds it open, and
     // read_to_string waits for EOF, not for the child. `git status` is not known to leave one
     // behind, but TIMEOUT is the promise this function makes and nothing here may outlast it.
-    match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
-        Ok(Some(out)) => !out.trim().is_empty(),
-        _ => false,
-    }
+    rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+        .ok()
+        .flatten()
 }
 
 #[cfg(test)]

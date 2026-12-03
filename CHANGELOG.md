@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `sessions ls --repo` lists sessions across the current local Git repo's worktrees, including
+  their subfolders, without mixing in separate clones. JSON rows add `git_common_dir` and
+  `worktree_root` alongside the recorded `cwd`. Pulled copies are not probed.
 - Claude Code companion runs (`via claude`) and non-interactive `codex exec` runs (`via exec`)
   now have their own `⚙ helpers` collection. `ls` and `find` omit them by default;
   `--helpers` includes them alongside ordinary sessions.

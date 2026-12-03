@@ -417,6 +417,17 @@ metadata. With `--source`, `find --text` greps only that agent's transcripts on 
 other filters. CLI `find` loads an exact identity from the catalog even outside the browse cap.
 Plain list results mark `[helper]`; only helper rows have `via` and `helper: true` in JSON.
 
+`ls --repo` scopes the same newest-first list to the calling directory's local Git repository.
+Resolve each distinct eligible session cwd with `git rev-parse --path-format=absolute
+--git-common-dir --show-toplevel` on bounded workers. Compare the shared Git directory, not the
+checkout basename, branch, remote URL or path prefix. A detached worktree counts; a separate clone
+or an unresolvable cwd does not. No fallback to a guessed project. A caller outside a worktree
+gets an error; a known repo with no matches gets an empty list. Apply the limit after filtering.
+Show the checkout name in the location column (full root on a pipe). Only `ls --repo --json`
+adds `git_common_dir` and `worktree_root`; the transcript's `cwd` and `branch` stay historical.
+This is an alternative to `--here` / `-p`, not a new dashboard grouping. Refuse `--host` before
+loading: the local filesystem cannot establish a pulled row's repository.
+
 | State | Query row | Session strip (empty list) | Advice under it |
 |---|---|---|---|
 | No sessions at all | `type to filter` | `no sessions yet` | where sessio reads from; start `claude`, `copilot` or `codex` |

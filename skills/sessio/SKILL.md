@@ -23,6 +23,7 @@ Always pass `--json` and parse it. `ls` and `find` return at most 20 sessions un
 |---|---|
 | `sessions ls --json` | recent sessions across every project |
 | `sessions ls --here --json` | sessions of the project the current folder belongs to |
+| `sessions ls --repo --json` | work in this local Git repository, including sessions in other linked worktrees or their subfolders |
 | `sessions ls -p <project> --json` | one project, by the name `ls` prints |
 | `sessions ls --open --json` | unfinished work (see `open_reason`) |
 | `sessions ls --waiting --json` | running sessions blocked on the user right now |
@@ -43,6 +44,12 @@ up a full id/ref beyond the cap. `ls` and metadata `find` omit helpers by defaul
 `--source codex`, an exact id/ref, or `find --text` includes matching helpers; archive and other
 filters still apply. To search older conversation text from just one agent, use e.g.
 `sessions find --text "parser" --source copilot --json`.
+
+Use `ls --repo` from inside a checkout, instead of `--here` or `-p`. It adds `git_common_dir`
+(shared repository identity) and `worktree_root` (the checkout) while keeping the recorded `cwd`
+and `branch`. A separate clone doesn't match even if both folders have the same name. Missing
+checkouts are skipped, not guessed; ordinary `ls` still shows their history. Don't pass `--host`:
+pulled paths aren't evidence of local repository membership.
 
 `ls` / `find` return an array of:
 

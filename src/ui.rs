@@ -3501,7 +3501,7 @@ fn help_lines(cols: usize, rows: usize) -> Vec<Line<'static>> {
         ),
         k(
             "^g",
-            "GitHub issues for the session's repo (needs gh; ↵ opens one)",
+            "GitHub issues (gh; ↵ opens one) · sessions ls --repo spans worktrees",
         ),
         k(
             "↵",

@@ -136,7 +136,7 @@ Missing sources are skipped. All three share the same 300-session browse cap.
 
 | Key | Action |
 |---|---|
-| `↑` / `↓` | switch project or collection, including `⚙ helpers` for Codex companion and exec runs |
+| `↑` / `↓` | switch project or collection, including `⚙ helpers` for Codex companion and exec runs. To list a repo across worktrees, use `sessions ls --repo` |
 | `←` / `→` | move between session tabs (`→` reveals more) |
 | type | filter the newest 300 by alias, title, project, first prompt, branch, cwd, source or exact ref, within the selected tab |
 | `^w` / `⌥⌫` | delete the last word of the query |
@@ -164,6 +164,7 @@ issues, `^o` and `^n` are dashboard-only). A bare `sessions` still opens the das
 ```sh
 sessions ls                        # recent sessions, newest first (20; -n 0 for all)
 sessions ls --here --open          # unfinished work in this folder's project
+sessions ls --repo                 # this Git checkout and its linked worktrees
 sessions ls --waiting              # running sessions blocked on you
 sessions ls --helpers              # ordinary sessions and Codex companion/exec runs
 sessions find "login bug"          # same metadata search as typing in the dashboard
@@ -213,6 +214,12 @@ sessions digest --host lansium     # what happened over there; `sessions --host 
   `find --text` can return a matching helper even beyond the browse cap. Other filters still
   apply, including `--archived` to see archived matches. Helper rows say `[helper]` in text
   and add `"helper": true` in JSON.
+- **Across worktrees.** Run `sessions ls --repo` anywhere inside a local Git checkout. It
+  lists sessions from the main and linked worktrees newest first, including sessions started
+  in subfolders. A separate clone with the same name is a different repo; a missing checkout
+  can't be matched. The location column shows the checkout name (its full path on a pipe).
+  `--json` keeps the recorded `project`, `cwd` and `branch` and adds `git_common_dir` and
+  `worktree_root`. Use `--repo` instead of `--here` or `-p`; it can't be used with `--host`.
 - **`--json`** on `ls`, `find` and `show` prints one JSON document with the state the dashboard
   shows: why a session is open, the process running it and what it is doing, whether it is
   archived, and the transcript's path. `show --json` adds `tokens`

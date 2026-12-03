@@ -14,7 +14,7 @@ use sessio::model::{self, Item};
 use sessio::safety::sanitize;
 use sessio::store::{self, Archive};
 use sessio::discover::Source;
-use sessio::{discover, parse, rank, resume, search, ui};
+use sessio::{discover, git, parse, rank, resume, search, ui};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 pub const COMMANDS: &[&str] = &[
@@ -106,6 +106,8 @@ USAGE:
 
 FILTERS (ls, find):
   -p, --project <name>   one project       --here       the project of this folder
+  --repo                 ls only: this local Git repo, including its linked worktrees;
+                         use instead of --here or -p, never with --host
   --open                 unfinished work   --running    attached Claude or running/blocked job
   --waiting              waiting on you    --archived   archived sessions only
   --source <agent>       only claude, copilot or codex (codex includes helpers)
@@ -219,6 +221,7 @@ struct Opts {
     source: Option<Source>,
     limit: Option<usize>,
     here: bool,
+    repo: bool,
     open: bool,
     running: bool,
     waiting: bool,
@@ -257,7 +260,7 @@ const HOST_COMMANDS: &[&str] = &["ls", "find", "show", "tail", "digest"];
 /// misspells `--open` should hear about it, not get every session back.
 fn flags_for(cmd: &str) -> Vec<&'static str> {
     match cmd {
-        "ls" => LIST_FLAGS.to_vec(),
+        "ls" => [LIST_FLAGS, &["--repo"]].concat(),
         "find" => [LIST_FLAGS, &["--text"]].concat(),
         "show" => vec!["--json", "--host"],
         "tail" => vec!["--limit", "--json", "--host"],
@@ -333,6 +336,7 @@ fn parse(cmd: &str, raw: &[String]) -> Result<Opts, Fail> {
                 o.limit = Some(value.parse().map_err(|_| usage_err("--limit takes a number"))?)
             }
             "--here" => o.here = true,
+            "--repo" => o.repo = true,
             "--open" => o.open = true,
             "--running" => o.running = true,
             "--waiting" => o.waiting = true,
@@ -349,6 +353,16 @@ fn parse(cmd: &str, raw: &[String]) -> Result<Opts, Fail> {
             "--days" => o.days = Some(value.parse().map_err(|_| usage_err("--days takes a number"))?),
             _ => unreachable!("every allowed flag is handled"),
         }
+    }
+    if o.repo && o.host.is_some() {
+        return Err(usage_err(
+            "--repo needs local worktrees; a pulled --host has only recorded paths",
+        ));
+    }
+    if o.repo && (o.here || o.project.is_some()) {
+        return Err(usage_err(
+            "--repo, --here and --project are alternative scopes; use one",
+        ));
     }
     Ok(o)
 }
@@ -572,6 +586,24 @@ fn list(o: &Opts, query: Option<&str>) -> Result<(), Fail> {
                 && hits.as_ref().is_none_or(|h| h.contains(&it.key))
         })
         .collect();
+    let trees = if o.repo {
+        let current =
+            std::env::current_dir().map_err(|e| err(format!("can't read this folder: {e}")))?;
+        let cwds = idx.iter().filter_map(|&i| w.items[i].cwd.as_deref());
+        let members = git::repo_worktrees(&current, cwds).ok_or_else(|| {
+            err("--repo could not identify this folder's Git worktree; run it inside a local checkout")
+        })?;
+        idx.retain(|&i| {
+            w.items[i]
+                .cwd
+                .as_deref()
+                .is_some_and(|cwd| members.contains_key(cwd))
+        });
+        Some(members)
+    } else {
+        None
+    };
+    let tree = |it: &Item| trees.as_ref()?.get(it.cwd.as_deref()?);
     if let (Some(q), None) = (query, &hits) {
         idx = rank::sessions(&w.items, idx, q).0;
     }
@@ -581,13 +613,24 @@ fn list(o: &Opts, query: Option<&str>) -> Result<(), Fail> {
     }
 
     if o.json {
-        let rows: Vec<SessionJson> =
-            idx.iter().map(|&i| session_json(&w, &w.items[i], &w.items[i].name)).collect();
-        out(&format!("{}\n", serde_json::to_string(&rows).expect("plain data")));
+        let rows: Vec<_> = idx
+            .iter()
+            .map(|&i| {
+                let it = &w.items[i];
+                SessionJson {
+                    worktree: tree(it),
+                    ..session_json(&w, it, &it.name)
+                }
+            })
+            .collect();
+        out(&format!(
+            "{}\n",
+            serde_json::to_string(&rows).expect("plain data")
+        ));
     } else if idx.is_empty() {
         eprintln!("no matching sessions");
     } else {
-        out(&rows_text(&w, &idx, term_width()));
+        out(&rows_text(&w, &idx, term_width(), tree));
     }
     Ok(())
 }
@@ -612,24 +655,41 @@ fn project_filter(o: &Opts, w: &World) -> Result<Option<String>, Fail> {
         .ok_or_else(|| err(format!("no sessions were started in {} or above it", dir.display())))
 }
 
-/// One row per session: mark, short id, age, project, title. Clipped to `width` on a terminal;
-/// a pipe gets whole lines, so `grep` and `fzf` see every word.
-fn rows_text(w: &World, idx: &[usize], width: usize) -> String {
-    let pw = idx
+/// One row per session: mark, short id, age, project (checkout for --repo), title.
+/// A pipe gets whole checkout paths; a terminal gives the space to the title.
+fn rows_text<'a>(
+    w: &World,
+    idx: &[usize],
+    width: usize,
+    tree: impl Fn(&Item) -> Option<&'a git::Worktree>,
+) -> String {
+    let labels: Vec<_> = idx
         .iter()
-        .map(|&i| w.items[i].project.width())
-        .max()
-        .unwrap_or(0)
-        .min(PROJECT_MAX);
+        .map(|&i| {
+            let it = &w.items[i];
+            match tree(it) {
+                None => clip(&it.project, PROJECT_MAX),
+                Some(t) if width == usize::MAX => sanitize(&t.worktree_root),
+                Some(t) => {
+                    let name = Path::new(&t.worktree_root)
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or(&t.worktree_root);
+                    clip(&sanitize(name), PROJECT_MAX)
+                }
+            }
+        })
+        .collect();
+    let pw = labels.iter().map(|l| l.width()).max().unwrap_or(0);
     let mut s = String::new();
-    for &i in idx {
+    for (&i, label) in idx.iter().zip(&labels) {
         let it = &w.items[i];
         let line = format!(
             "{} {}  {:>3}  {}  {}{}",
             mark(w, it),
             w.catalog.short(it),
             ui::ago(it.mtime),
-            pad(&it.project, pw),
+            pad(label, pw),
             if it.is_helper() { "[helper] " } else { "" },
             one_line(it.display_name())
         );
@@ -1531,6 +1591,8 @@ struct SessionJson<'a> {
     alias: Option<&'a str>,
     project: &'a str,
     cwd: Option<&'a str>,
+    #[serde(flatten)]
+    worktree: Option<&'a git::Worktree>,
     branch: Option<&'a str>,
     modified: String,
     open: bool,
@@ -1569,6 +1631,7 @@ fn session_json<'a>(w: &'a World, it: &'a Item, title: &'a str) -> SessionJson<'
         alias: it.alias.as_deref(),
         project: &it.project,
         cwd: it.cwd.as_deref(),
+        worktree: None,
         branch: it.branch.as_deref(),
         modified: chrono::DateTime::from_timestamp_millis(it.mtime)
             .map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))

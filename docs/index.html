@@ -441,6 +441,7 @@ The demo needs JavaScript. Everything else on this page does not.</noscript></pr
     <div class="two">
 <pre class="code" tabindex="0" role="region" aria-label="Command examples"><span class="p">$ </span>sessions ls --waiting          <span class="c"># blocked on you</span>
 <span class="p">$ </span>sessions ls --here --open      <span class="c"># unfinished, this folder</span>
+<span class="p">$ </span>sessions ls --repo             <span class="c"># across this repo's worktrees</span>
 <span class="p">$ </span>sessions find "fix/login" --source codex
 <span class="p">$ </span>sessions find --text ECONNRESET
 <span class="p">$ </span>sessions show copilot:dddd4444 --json
@@ -458,6 +459,7 @@ The demo needs JavaScript. Everything else on this page does not.</noscript></pr
           <li><b>Private aliases.</b> <code>name</code> labels a local session without editing its transcript. Search by either name; JSON keeps the native <code>title</code> and adds <code>alias</code>. Use <code>sessions name &lt;ref&gt; --clear</code> to remove the label.</li>
           <li><b>Filters</b> for <code>ls</code> and <code>find</code>: <code>--project</code>, <code>--here</code>, <code>--open</code>, <code>--running</code>, <code>--waiting</code>, <code>--archived</code>, <code>--limit</code>. Use <code>--source claude</code>, <code>copilot</code> or <code>codex</code> to select one agent, including for <code>find --text</code>.</li>
           <li>Add <code>--helpers</code> to include companion and exec runs alongside ordinary sessions. <code>--source codex</code>, an exact id/ref, or <code>find --text</code> also includes matching helpers. Their JSON rows add <code>"helper": true</code>.</li>
+          <li><code>ls --repo</code> includes the main checkout and linked worktrees, not separate clones with the same name. JSON adds <code>git_common_dir</code> and <code>worktree_root</code> without changing the recorded folder. Local only; use instead of <code>--here</code> or <code>-p</code>.</li>
           <li><b><code>tail</code></b> shows who spoke and when, oldest first. Consecutive tool calls share one entry. It reads back as needed, up to 16 MiB, for a saved or running session or a pulled copy with <code>--host</code>. It never attaches to a terminal.</li>
           <li><b><code>reply --json</code></b> sends one paid Claude turn. It returns the full <code>ref</code>, an <code>answered</code> outcome and the answer. If Claude started but no answer came back, the outcome is <code>unknown</code>, the answer is <code>null</code> and the command exits <code>1</code>. Inspect <code>sessions tail &lt;ref&gt;</code> before considering another send; sessio never resends automatically.</li>
           <li><b><code>--json</code></b> on <code>ls</code>, <code>find</code> and <code>show</code>: why a session is open, the process running it, whether it is archived, its transcript path; <code>show</code> adds token totals. <code>kill</code> and <code>layout show</code> take it too.</li>
