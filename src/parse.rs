@@ -5,7 +5,7 @@
 //! multi-megabyte tool-result lines from being parsed at all.
 
 use serde_json::Value;
-use std::collections::{HashSet, VecDeque};
+use std::collections::HashSet;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
@@ -316,8 +316,9 @@ pub fn tail(path: &Path) -> Tail {
     t
 }
 
-/// Transcript window for `sessions tail` and each tick of `^t`.
+/// First CLI window, and the entire budget for each tick of `^t`.
 pub const FOLLOW_WINDOW: u64 = 256 * 1024;
+pub const CLI_TAIL_CAP: u64 = 16 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -354,7 +355,7 @@ impl ToolRun {
             if self
                 .earliest
                 .as_ref()
-                .is_none_or(|(first, _)| time < *first)
+                .is_none_or(|(first, _)| time <= *first)
             {
                 self.earliest = Some((time, raw.into()));
             }
@@ -372,6 +373,7 @@ impl ToolRun {
         let text = self
             .names
             .drain(..)
+            .rev()
             .map(|(name, count)| {
                 if count == 1 {
                     name
@@ -389,92 +391,136 @@ impl ToolRun {
     }
 }
 
-/// Read a finite snapshot, even if a writer appends during the read. The extra look-behind
-/// byte distinguishes a complete first line from the suffix of a clipped one.
+/// A positive prefilter for native JSONL, not a classifier: a token inside unrelated data
+/// may pass, but only the parsed event can emit an entry. Match bytes without decoding output.
+fn tail_candidates(source: Source) -> &'static regex::bytes::Regex {
+    use regex::bytes::Regex;
+    use std::sync::OnceLock;
+    static CLAUDE: OnceLock<Regex> = OnceLock::new();
+    static COPILOT: OnceLock<Regex> = OnceLock::new();
+    static CODEX: OnceLock<Regex> = OnceLock::new();
+    let (cache, pattern) = match source {
+        Source::Claude => (
+            &CLAUDE,
+            r#""(?:assistant|typed|queued|suggestion_accepted)""#,
+        ),
+        Source::Copilot => (
+            &COPILOT,
+            r#""(?:user\.message|assistant\.message|tool\.execution_start)""#,
+        ),
+        Source::Codex => (
+            &CODEX,
+            r#""(?:input_text|output_text|function_call|custom_tool_call)""#,
+        ),
+    };
+    cache.get_or_init(|| Regex::new(pattern).expect("constant tail pattern"))
+}
+
+/// Read from one observed EOF, even if the writer appends. Each expansion reads only the
+/// older prefix. The extra look-behind byte distinguishes a line boundary from a cut record.
 pub fn conversation_tail(
     source: Source,
     path: &Path,
     max_bytes: u64,
     max_entries: usize,
 ) -> std::io::Result<ConversationTail> {
-    let mut file = File::open(path)?;
+    let file = File::open(path)?;
     let len = file.metadata()?.len();
-    let start = len.saturating_sub(max_bytes);
-    let from = start.saturating_sub(1);
-    file.seek(SeekFrom::Start(from))?;
-    let mut raw = Vec::new();
-    file.take(len - from).read_to_end(&mut raw)?;
-    let body: &[u8] = if start > 0 {
-        match raw.iter().position(|b| *b == b'\n') {
-            Some(i) => &raw[i + 1..],
-            None => &[],
-        }
-    } else {
-        &raw
-    };
-
-    let mut entries = VecDeque::new();
-    let mut truncated = start > 0;
-    let mut keep = |entry| {
-        if entries.len() == max_entries {
-            truncated = true;
-            if max_entries == 0 {
-                return;
-            }
-            entries.pop_front();
-        }
-        entries.push_back(entry);
-    };
-    let mut tools = ToolRun::default();
-    for line in body.split(|b| *b == b'\n') {
-        let Ok(o) = serde_json::from_slice::<Value>(line) else {
-            continue;
-        };
-        let at = str_field(&o, "timestamp")
-            .filter(|s| s.len() <= 64 && !s.chars().any(char::is_control))
-            .and_then(|s| {
-                chrono::DateTime::parse_from_rfc3339(s)
-                    .ok()
-                    .map(|time| (time, s))
-            });
-        let mut push = |who, text: String| {
-            if who == Who::Tool {
-                tools.add(text, at);
-                return;
-            }
-            if let Some(run) = tools.take() {
-                keep(run);
-            }
-            keep(Entry {
-                who,
-                at: at.map(|(_, raw)| raw.into()),
-                text,
-            });
-        };
-        match source {
-            Source::Claude => claude_entries(&o, push),
-            Source::Copilot => {
-                if let Some((who, text)) = crate::copilot::tail_entry(&o) {
-                    push(who, text);
-                }
-            }
-            Source::Codex => {
-                if let Some((who, text)) = crate::codex::tail_entry(&o) {
-                    push(who, text);
-                }
-            }
-        }
-    }
-    if let Some(run) = tools.take() {
-        keep(run);
-    }
-    Ok(ConversationTail {
-        truncated,
-        entries: entries.into(),
-    })
+    read_tail_snapshot(file, len, source, max_bytes, max_entries)
 }
 
-fn claude_entries(o: &Value, mut push: impl FnMut(Who, String)) {
+fn read_tail_snapshot(
+    mut file: impl Read + Seek,
+    len: u64,
+    source: Source,
+    max_bytes: u64,
+    max_entries: usize,
+) -> std::io::Result<ConversationTail> {
+    let mut right = len;
+    let mut width = FOLLOW_WINDOW.min(max_bytes);
+    let mut buf = Vec::new();
+    let mut entries = Vec::new();
+    let mut tools = ToolRun::default();
+    let candidates = tail_candidates(source);
+    let truncated = 'grow: loop {
+        let start = len.saturating_sub(width);
+        let from = start.saturating_sub(1);
+        let extra = (right - from) as usize;
+        let carry = buf.len();
+        buf.resize(extra + carry, 0);
+        buf.copy_within(..carry, extra);
+        file.seek(SeekFrom::Start(from))?;
+        file.read_exact(&mut buf[..extra])?;
+
+        // Keep the cut first record for the next window; consume whole lines only once.
+        let cut = if start == 0 {
+            0
+        } else {
+            buf.iter()
+                .position(|&b| b == b'\n')
+                .map_or(buf.len(), |i| i + 1)
+        };
+        for line in buf[cut..].rsplit(|&b| b == b'\n') {
+            if !candidates.is_match(line) {
+                continue;
+            }
+            let Ok(o) = serde_json::from_slice::<Value>(line) else {
+                continue;
+            };
+            let at = str_field(&o, "timestamp")
+                .filter(|s| s.len() <= 64 && !s.chars().any(char::is_control))
+                .and_then(|s| {
+                    chrono::DateTime::parse_from_rfc3339(s)
+                        .ok()
+                        .map(|time| (time, s))
+                });
+            let mut push = |who, text: String| {
+                if entries.len() == max_entries {
+                    return;
+                }
+                if who == Who::Tool {
+                    tools.add(text, at);
+                } else {
+                    entries.extend(tools.take());
+                    if entries.len() < max_entries {
+                        entries.push(Entry {
+                            who,
+                            at: at.map(|(_, raw)| raw.into()),
+                            text,
+                        });
+                    }
+                }
+            };
+            match source {
+                Source::Claude => claude_entries_rev(&o, push),
+                Source::Copilot => {
+                    if let Some((who, text)) = crate::copilot::tail_entry(&o) {
+                        push(who, text);
+                    }
+                }
+                Source::Codex => {
+                    if let Some((who, text)) = crate::codex::tail_entry(&o) {
+                        push(who, text);
+                    }
+                }
+            }
+            if entries.len() == max_entries {
+                break 'grow false;
+            }
+        }
+        if start == 0 || width == max_bytes {
+            entries.extend(tools.take());
+            break start > 0 && entries.len() < max_entries;
+        }
+        buf.truncate(cut);
+        right = from;
+        width = width.saturating_mul(2).min(max_bytes);
+    };
+    entries.reverse();
+    Ok(ConversationTail { truncated, entries })
+}
+
+fn claude_entries_rev(o: &Value, mut push: impl FnMut(Who, String)) {
     if o["isMeta"] == true {
         return;
     }
@@ -493,7 +539,7 @@ fn claude_entries(o: &Value, mut push: impl FnMut(Who, String)) {
             let Some(blocks) = content.as_array() else {
                 return;
             };
-            for group in blocks.chunk_by(|a, b| a["type"] == b["type"]) {
+            for group in blocks.chunk_by(|a, b| a["type"] == b["type"]).rev() {
                 match str_field(&group[0], "type") {
                     Some("text") => {
                         let parts: Vec<_> =
@@ -504,7 +550,7 @@ fn claude_entries(o: &Value, mut push: impl FnMut(Who, String)) {
                         }
                     }
                     Some("tool_use") => {
-                        for name in group.iter().filter_map(|b| str_field(b, "name")) {
+                        for name in group.iter().rev().filter_map(|b| str_field(b, "name")) {
                             let name = sanitize(name);
                             if !js_trim(&name).is_empty() {
                                 push(Who::Tool, js_trim(&name).into());
@@ -648,6 +694,48 @@ mod tests {
 
     fn said(text: &str) -> serde_json::Value {
         serde_json::json!({"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}})
+    }
+
+    #[test]
+    fn a_cut_message_is_reassembled_without_reading_past_the_observed_eof() {
+        let text = "sample".repeat(100_000);
+        let mut bytes = format!("{}\n{}\n", prompt(&text), said("original end")).into_bytes();
+        let end = bytes.len() as u64;
+        bytes.extend(format!("{}\n", said("appended after the length check")).bytes());
+        let snapshot = read_tail_snapshot(
+            std::io::Cursor::new(bytes),
+            end,
+            Source::Claude,
+            CLI_TAIL_CAP,
+            usize::MAX,
+        )
+        .unwrap();
+        assert!(!snapshot.truncated);
+        let texts: Vec<_> = snapshot.entries.iter().map(|e| e.text.as_str()).collect();
+        assert_eq!(texts, [text.as_str(), "original end"]);
+    }
+
+    #[test]
+    fn ordinary_tool_results_do_not_enter_the_tail_json_parser() {
+        for (source, output) in [
+            (
+                Source::Claude,
+                r#"{"type":"user","message":{"content":[{"type":"tool_result","content":"sample"}]}}"#,
+            ),
+            (
+                Source::Copilot,
+                r#"{"type":"tool.execution_complete","data":{"result":"sample"}}"#,
+            ),
+            (
+                Source::Codex,
+                r#"{"type":"response_item","payload":{"type":"function_call_output","output":"sample"}}"#,
+            ),
+        ] {
+            assert!(
+                !tail_candidates(source).is_match(output.as_bytes()),
+                "{source:?}"
+            );
+        }
     }
 
     fn tool(name: &str) -> serde_json::Value {

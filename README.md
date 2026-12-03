@@ -184,10 +184,12 @@ sessions digest --host lansium     # what happened over there; `sessions --host 
 - **`tail`** reads a transcript once, whether the session is saved, running or a pulled copy.
   It shows who spoke and when: your prompts, assistant text and tool names, not tool arguments
   or results. Consecutive calls count as one entry (`bash ×3 · rg · read_bash`), with the
-  earliest recorded time of the group. `-n` / `--limit` defaults to 20; `-n 0` shows everything
-  that fits in the final 256 KiB. `--json` returns `entries` (`kind`, `at`, `text`) in transcript order; `at` is `null`
-  if the event has no usable timestamp. `truncated` means the byte or entry limit left earlier
-  material out. This is not a terminal screen: a waiting dialog need not be in the transcript.
+  earliest recorded time of the group. `-n` / `--limit` defaults to 20. The CLI reads backward
+  until it finds that many entries or reaches 16 MiB; `-n 0` returns all entries within that cap.
+  `--json` returns `entries` (`kind`, `at`, `text`) in transcript order; `at` is `null` if the
+  event has no usable timestamp. `truncated` is true only when the cap leaves unread bytes and
+  the request is still short. A complete short file has no warning. This is not a terminal
+  screen: a waiting dialog need not be in the transcript.
 - **Filters** for `ls` and `find`: `-p`/`--project <name>`, `--here`, `--open`, `--running`,
   `--waiting`, `--archived`, `-n`/`--limit <N>`.
 - **`--json`** on `ls`, `find` and `show` prints one JSON document with the state the dashboard

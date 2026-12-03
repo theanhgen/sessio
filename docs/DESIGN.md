@@ -331,10 +331,15 @@ Resolve against the full catalog of the selected host, then open only the matchi
 Unlike `show`, this needs no first prompt, full detail read, archive refresh, git or process
 check. `--host` reads a pulled snapshot; its observation time is when we read the copy.
 
-The CLI and `^t` share the final 256 KiB window. Read one preceding byte to recognize a line
-boundary; skip a cut JSON line rather than looking further back. Keep the newest visible entries
-in file order (20 by default for the CLI). A byte or entry cutoff sets `truncated`, even if no
-complete entries fit. Use the event's timestamp, or `null`, never the file time. Show human
+`^t` reads only the final 256 KiB on each tick. The CLI starts there and doubles its window
+up to 16 MiB, reading only older bytes from the same file and never past the initial EOF.
+Keep a cut record for the next window; one look-behind byte identifies an exact line boundary.
+Scan newest first and skip noncandidate lines before decoding JSON. Return entries in file order
+(20 by default). Set `truncated` and show `earlier transcript omitted` only if the byte cap
+leaves unread bytes and the request is not filled (`-n 0` requests all entries). Reaching the
+file start is a complete read, even when fewer entries exist than requested.
+
+Use the event's timestamp, or `null`, never the file time. Show human
 prompts, assistant text and tool names, not arguments, results or reasoning. Group consecutive
 tool calls before applying the entry limit, with the earliest known event time. Keep call order:
 `bash ×3 · rg · bash` counts as one entry; a prompt or reply starts a new group. `^t` still refreshes

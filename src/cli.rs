@@ -52,7 +52,8 @@ USAGE:
   sessions tail <ref> [-n N] [--json]
                                     last {DEFAULT_LIMIT} conversation entries, oldest first;
                                     consecutive tool calls count as one entry;
-                                    -n 0: all in the final 256 KiB (not a live screen)
+                                    reads back as needed, up to 16 MiB;
+                                    -n 0: all available within that cap
   sessions digest [--since 1d]      what happened: per project, each session's recap,
                                     your prompts and the files it changed (30m, 12h,
                                     2d, 1w or today; filters -p, --here, --json)
@@ -680,7 +681,7 @@ fn tail(o: &Opts) -> Result<(), Fail> {
         n => n.unwrap_or(DEFAULT_LIMIT),
     };
     let reference = row.source.qualified(&row.id);
-    let tail = parse::conversation_tail(row.source, &row.file, parse::FOLLOW_WINDOW, limit)
+    let tail = parse::conversation_tail(row.source, &row.file, parse::CLI_TAIL_CAP, limit)
         .map_err(|e| {
             err(format!(
                 "cannot read transcript for {}: {e}",

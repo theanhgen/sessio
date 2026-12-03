@@ -3,7 +3,7 @@
 ## Unreleased
 
 - `sessions tail <ref> [-n N] [--json]` shows the last conversation entries with speakers and
-  event times. It reads the final 256 KiB once, for Claude, Copilot, Codex or a pulled Claude
+  event times. It reads backward as needed, up to 16 MiB, for Claude, Copilot, Codex or a pulled Claude
   copy (`--host`), without attaching to a process. Consecutive tool calls count as one entry
   so that a burst of calls doesn't push the conversation out of view.
 - **Codex CLI sessions join the list.** Browse and search dated rollouts, see prompts, replies

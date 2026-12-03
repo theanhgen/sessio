@@ -216,7 +216,7 @@ fn tail_limits_visible_entries_in_file_order_and_labels_unknown_times() {
         .unwrap()
         .ends_with(&format!("/{D}.jsonl")));
     assert!(chrono::DateTime::parse_from_rfc3339(latest["observed_at"].as_str().unwrap()).is_ok());
-    assert_eq!(latest["truncated"], true);
+    assert_eq!(latest["truncated"], false);
     assert_eq!(
         latest["entries"],
         json!([
@@ -232,14 +232,14 @@ fn tail_limits_visible_entries_in_file_order_and_labels_unknown_times() {
     assert_eq!(all["entries"].as_array().unwrap().len(), 23);
     let text = f.ok(&["tail", D, "-n", "1"]);
     assert!(
-        text.contains("earlier transcript omitted")
+        !text.contains("earlier transcript omitted")
             && text.contains("time unknown  claude: line one\n  line two")
     );
     assert!(!text.contains("question") && !text.contains('\x07'));
 }
 
 #[test]
-fn tail_never_reads_back_for_a_clipped_record_or_requires_a_first_prompt() {
+fn tail_warns_only_if_the_byte_cap_leaves_the_request_short() {
     let f = Fixture::new("tail-window");
     let dir = f.work("alpha");
     f.transcript(D, &dir, 0, &[]);
@@ -247,29 +247,28 @@ fn tail_never_reads_back_for_a_clipped_record_or_requires_a_first_prompt() {
     assert_eq!(empty["entries"], json!([]));
     assert_eq!(empty["truncated"], false);
 
-    f.transcript(
-        D,
-        &dir,
-        0,
-        &[
-            assistant(&"x".repeat(300_000), "2026-01-03T08:01:00Z"),
-            assistant("after the cut", "not a time"),
-        ],
-    );
     let path = Path::new(empty["transcript"].as_str().unwrap());
-    use std::io::Write;
-    fs::OpenOptions::new()
-        .append(true)
-        .open(path)
-        .unwrap()
-        .write_all(b"{\"type\":\"assistant\"")
+    use std::io::{Read, Write};
+    let mut file = fs::OpenOptions::new().append(true).open(path).unwrap();
+    writeln!(file, "{}", assistant("before the cut", "not a time")).unwrap();
+    file.write_all(br#"{"type":"user","message":{"content":[{"type":"tool_result","content":""#)
         .unwrap();
+    std::io::copy(&mut std::io::repeat(b'x').take(16 * 1024 * 1024), &mut file).unwrap();
+    file.write_all(b"\"}]}}\n").unwrap();
+    writeln!(file, "{}", assistant("after the cut", "not a time")).unwrap();
+    file.write_all(b"{\"type\":\"assistant\"").unwrap();
     let result = f.json(&["tail", D, "-n", "0", "--json"]);
     assert_eq!(result["truncated"], true);
     assert_eq!(
         result["entries"],
         json!([{"kind":"assistant","at":null,"text":"after the cut"}])
     );
+    assert!(f
+        .ok(&["tail", D, "-n", "2"])
+        .contains("earlier transcript omitted"));
+    assert!(!f
+        .ok(&["tail", D, "-n", "1"])
+        .contains("earlier transcript omitted"));
     for args in [
         &["tail"][..],
         &["tail", A, B],
@@ -278,6 +277,52 @@ fn tail_never_reads_back_for_a_clipped_record_or_requires_a_first_prompt() {
     ] {
         assert_eq!(f.run(args).status.code(), Some(2), "{args:?}");
     }
+}
+
+#[test]
+fn tail_grows_twice_past_tool_outputs_without_splitting_a_tool_run() {
+    let f = Fixture::new("tail-grow");
+    let dir = f.work("alpha");
+    let at = "2026-01-03T08:01:00Z";
+    let call = json!({"type":"assistant","timestamp":at,"message":{"content":[{"type":"tool_use","name":"Read"}]}});
+    let output = json!({"type":"user","message":{"content":[{"type":"tool_result","content":"x".repeat(320 * 1024)}]}});
+    f.transcript(
+        D,
+        &dir,
+        0,
+        &[
+            user("compare", &dir, at),
+            call.clone(),
+            output.clone(),
+            call,
+            output,
+            assistant("done", at),
+        ],
+    );
+    let expected = json!([
+        {"kind":"you","text":"compare","at":at},
+        {"kind":"tool","text":"Read ×2","at":at},
+        {"kind":"assistant","text":"done","at":at},
+    ]);
+    for (n, entries) in [
+        ("3", expected.clone()),
+        ("0", expected.clone()),
+        ("2", json!([expected[1], expected[2]])),
+    ] {
+        let result = f.json(&["tail", D, "-n", n, "--json"]);
+        assert_eq!(result["entries"], entries, "-n {n}");
+        assert_eq!(result["truncated"], false);
+    }
+    let result = f.json(&["tail", D, "--json"]);
+    assert_eq!(result["entries"], expected);
+    assert_eq!(result["truncated"], false, "all available entries fit");
+    let follow = sessio::parse::follow_tail(
+        Path::new(result["transcript"].as_str().unwrap()),
+        sessio::parse::FOLLOW_WINDOW,
+        20,
+    );
+    assert_eq!(follow.len(), 1);
+    assert_eq!(follow[0].text, "done");
 }
 
 #[test]
@@ -415,7 +460,7 @@ fn tail_counts_five_consecutive_tool_calls_as_one_entry_for_every_source() {
     ]}}));
     f.transcript(D, &dir, 0, &claude);
     let tail = f.json(&["tail", "claude:dddd", "-n", "1", "--json"]);
-    assert_eq!(tail["truncated"], true);
+    assert_eq!(tail["truncated"], false);
     assert_eq!(
         tail["entries"],
         json!([{"kind":"tool","text":"rg · bash ×2 · rg","at":null}])
