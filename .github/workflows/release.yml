@@ -101,10 +101,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # No registry-url: it writes an .npmrc that sends NODE_AUTH_TOKEN (a placeholder when unset).
+      # Publishing authenticates with npm trusted publishing instead: the job's GitHub OIDC token
+      # is exchanged for a short-lived publish token, so there is no NPM_TOKEN to expire.
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
-          registry-url: https://registry.npmjs.org
+          node-version: 24
+
+      # Trusted publishing needs npm 11.5.1 or later.
+      - name: Update npm
+        run: npm install -g npm@^11.15.0 && npm --version
 
       # The build jobs prove the binary works; nothing proved the launcher did. alpha.5 published
       # a `sessions` command that exited 0 without running anything, because the only path never
@@ -173,8 +179,6 @@ jobs:
 
       - name: Publish platform packages
         if: ${{ github.event_name == 'push' || !inputs.dry_run }}
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           for dir in staged/*/; do
             npm publish "$dir" --access public --provenance --tag "${{ steps.v.outputs.npm_tag }}"
@@ -183,8 +187,6 @@ jobs:
       # Last, so `sessio` is never resolvable before the binaries it pins.
       - name: Publish launcher
         if: ${{ github.event_name == 'push' || !inputs.dry_run }}
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: npm publish --access public --provenance --tag "${{ steps.v.outputs.npm_tag }}"
 
       - name: Dry-run summary
