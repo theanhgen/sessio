@@ -2293,6 +2293,33 @@ fn reply_runs_claude_in_the_sessions_folder_and_cleans_its_answer() {
 }
 
 #[test]
+fn reply_turns_code_mode_on_only_for_a_session_started_in_it() {
+    let f = Fixture::new("reply-code-mode");
+    let alpha = f.work("alpha");
+    let d = "dddd1111-0000-4000-8000-000000000004";
+    f.transcript(d, &alpha, 30, &[
+        json!({"type": "repl-mode", "replMode": true, "sessionId": d}),
+        user("started in code mode", &alpha, "2026-09-01T11:00:00.000Z"),
+        assistant("Yes.", "2026-09-01T11:01:00.000Z"),
+    ]);
+    let log = f.root.join("args");
+    let path = f.fake_claude(r#"printf '%s\n' "$@" > "$FAKE_LOG"; echo ok"#);
+
+    // `claude -p` refuses to resume a Code Mode session unless Code Mode is in --settings' env.
+    let o = f.cmd(&["reply", "dddd1", "hi"]).env("PATH", &path).env("FAKE_LOG", &log).output().unwrap();
+    assert!(o.status.success(), "{}", stderr(&o));
+    let settings = r#"{"env":{"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE":"1"}}"#;
+    assert_eq!(
+        fs::read_to_string(&log).unwrap(),
+        format!("-p\n--settings\n{settings}\n--resume\n{d}\n--\nhi\n")
+    );
+
+    let o = f.cmd(&["reply", "aaaa1", "hi"]).env("PATH", &path).env("FAKE_LOG", &log).output().unwrap();
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert_eq!(fs::read_to_string(&log).unwrap(), format!("-p\n--resume\n{A}\n--\nhi\n"));
+}
+
+#[test]
 fn reply_json_returns_this_turns_answer_and_keeps_option_like_prompts_literal() {
     let f = Fixture::new("reply-json");
     let log = f.root.join("args");

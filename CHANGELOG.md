@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.9.2 - 2026-12-04
+
+### Fixed
+- `sessions reply` and `^r` work on sessions started in Claude Code's Code Mode (experimental). `claude -p`
+  refused to resume them ("This session was started in Code Mode"); the reply now turns Code Mode on
+  for that turn, and only for sessions that were started in it.
+
 ## 1.9.1 - 2026-12-03
 
 ### Added
