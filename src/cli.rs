@@ -1703,7 +1703,7 @@ fn reply(o: &Opts) -> Result<(), Fail> {
     }
 
     let mut cmd = Command::new("claude");
-    cmd.args(["-p", "--resume", &it.id, "--", &msg])
+    cmd.args(resume::reply_args(&it.file, &it.id, &msg))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

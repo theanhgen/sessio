@@ -682,6 +682,7 @@ impl App {
         let job = SendJob {
             key: it.key.clone(),
             id: it.id.clone(),
+            file: it.file.clone(),
             title: title.clone(),
             cwd: it.cwd.clone(),
             body: body.to_string(),
@@ -1557,6 +1558,7 @@ fn send_reply(app: &mut App, reference: &str, body: &str) {
     let Some(SendJob {
         key,
         id,
+        file,
         title,
         cwd,
         body,
@@ -1568,7 +1570,7 @@ fn send_reply(app: &mut App, reference: &str, body: &str) {
     let tx = app.tx.clone();
     std::thread::spawn(move || {
         let mut cmd = std::process::Command::new("claude");
-        cmd.arg("-p").arg("--resume").arg(&id).arg(&body);
+        cmd.args(crate::resume::reply_args(&file, &id, &body));
         if let Some(dir) = cwd.as_deref() {
             cmd.current_dir(dir);
         }
@@ -2549,6 +2551,7 @@ fn dot_for(app: &App, it: &Item) -> (&'static str, Style) {
 struct SendJob {
     key: String,
     id: String,
+    file: std::path::PathBuf,
     title: String,
     cwd: Option<String>,
     body: String,

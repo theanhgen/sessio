@@ -24,6 +24,37 @@ pub fn resume_argv(source: Source, id: &str) -> Vec<String> {
     }
 }
 
+/// The arguments after `claude` that send `body` to session `id` as one non-interactive turn.
+///
+/// A session started in Claude Code's Code Mode (experimental) can be resumed only with Code Mode
+/// on, and `claude -p` takes that only from the env block of `--settings`, not from the
+/// environment, so without it the reply fails with "This session was started in Code Mode".
+pub fn reply_args(file: &Path, id: &str, body: &str) -> Vec<String> {
+    let mut v = vec!["-p".to_string()];
+    if code_mode(file) {
+        v.extend(["--settings".into(), CODE_MODE_SETTINGS.into()]);
+    }
+    v.extend(["--resume".into(), id.into(), "--".into(), body.into()]);
+    v
+}
+
+const CODE_MODE_SETTINGS: &str = r#"{"env":{"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE":"1"}}"#;
+
+/// Code Mode writes `{"type":"repl-mode","replMode":true}` at the top of a transcript it starts.
+fn code_mode(file: &Path) -> bool {
+    use std::io::{BufRead, BufReader};
+    let Ok(f) = std::fs::File::open(file) else {
+        return false;
+    };
+    BufReader::new(f)
+        .lines()
+        .take(16)
+        .map_while(Result::ok)
+        .filter(|l| l.contains("\"repl-mode\""))
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(&l).ok())
+        .any(|v| v["type"] == "repl-mode" && v["replMode"] == true)
+}
+
 /// The program name, for messages.
 pub fn program(source: Source) -> &'static str {
     source.as_str()
