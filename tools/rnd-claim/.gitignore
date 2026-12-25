@@ -1,0 +1,5 @@
+# the newest quarter of rulings: whoever builds the inspector must not see it
+/corpus-holdout/
+# downloads the texts were made from
+/corpus/raw/
+__pycache__/
