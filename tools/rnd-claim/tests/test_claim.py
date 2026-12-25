@@ -46,13 +46,13 @@ class Firm(unittest.TestCase):
                 "session_projects": ["repo"], "notification": {"filed_on": "2026-04-10", "proof": "DS-1"},
                 "start": "2026-04-10", "end": "2026-12-01",
                 "goals": [{"goal_cs": "Párovat 95 % řádků", "goal_en": "Match 95% of lines", "measure": "≥95 % na sadě A",
-                           "by": "2026-11-01"}],
-                "novelty_cs": "a", "uncertainty_cs": "b",
+                           "baseline_cs": "60 % na sadě A", "by": "2026-11-01"}],
+                "activity_cs": "experimentální vývoj", "novelty_cs": "a", "uncertainty_cs": "b",
                 "control": {"who": "Eva", "how_often": "měsíčně", "criteria_cs": "≥95 %", "record": "zápis"},
-                "expected_costs": {"2026": 100}, "expected_total": 100,
+                "expected_costs": {"2026": 9000}, "expected_total": 9000,
                 "experts": [{"name": "Eva Vymyšlená", "from": "2026-04-10"}],
-                "ordered_by_customer": False, "public_funding": False,
-                "approval": {"approved_on": "2026-05-01", "approved_by": "Eva Vymyšlená"}}]}
+                "ordered_by_customer": False, "public_funding": False, "annual_report_agrees": True,
+                "approval": {"approved_on": "2026-05-01", "approved_by": "Eva Vymyšlená", "authority": "jednatelka"}}]}
         self.save()
         self.build()
 
@@ -264,6 +264,11 @@ class Firm(unittest.TestCase):
         for change, want in (
             (lambda p: p.update(goals=[]), "goals.none"),
             (lambda p: p["goals"][0].update(measure=None), "goals.not_assessable"),
+            (lambda p: p["goals"][0].update(baseline_cs=None), "goals.no_starting_state"),
+            (lambda p: p["goals"][0].update(goal_cs="Řešit 95 % zakázek podle přání"), "goals.umbrella"),
+            (lambda p: p.update(end="2027-12-01"), "documentation.cost_years"),
+            (lambda p: p.update(activity_cs=None), "documentation.incomplete"),
+            (lambda p: p.update(start="2026-04-14"), "hours.outside_project"),
             (lambda p: p.update(goals=[{"goal_cs": "Zlepšit výkon", "measure": "ano", "by": "2026-11-01"}]), "goals.generic"),
             (lambda p: p["control"].update(criteria_cs=None), "control.undefined"),
             (lambda p: p.update(experts=[]), "experts.none"),
@@ -282,6 +287,52 @@ class Firm(unittest.TestCase):
             change(self.case["projects"][0])
             self.save()
             self.assertIn(want, self.holes())
+
+    def weak(self):
+        return {x["check"] for x in self.results()[2] if x["severity"] != "hole"}
+
+    def test_weak_spots_courts_noticed(self):
+        self.complete()
+        self.assertEqual(self.weak(), {"evidence.novel_kind", "notification.earlier_work"})
+        good = json.dumps(self.case)
+        for change, want in (
+            (lambda p: p["approval"].update(authority=None), "approval.authority"),
+            (lambda p: p.update(annual_report_agrees=None), "consistency.annual_report"),
+            (lambda p: p["goals"][0].update(goal_cs="Registrace přípravku do 95 dnů"), "goals.depends_on_others"),
+            (lambda p: p.update(expected_total=1), "costs.over_estimate"),
+            (lambda p: p["experts"].append({"name": "Pozdní Host", "from": "2026-06-01"}), "experts.joined_unexplained"),
+        ):
+            self.case = json.loads(good)
+            change(self.case["projects"][0])
+            self.save()
+            self.assertIn(want, self.weak())
+        self.case["projects"][0]["changes"] = [{"on": "2026-06-01", "what_cs": "Pozdní Host nahradil nemocného kolegu"}]
+        self.save()
+        self.assertNotIn("experts.joined_unexplained", self.weak())
+
+    def test_material_needs_an_issue_slip(self):
+        self.complete()
+        head = "date,document,description,amount,project,kind,account,issue_slip\n"
+        self.file("costs.csv", head + "2026-05-01,F1,steel,10,p1,material,501.1,\n")
+        self.assertIn("costs.material_untraced", self.holes())
+        self.file("costs.csv", head + "2026-05-01,F1,steel,10,p1,material,501.1,V-12\n2026-05-01,F2,lathe,10,p1,depreciation,551.1,\n")
+        self.assertNotIn("costs.material_untraced", self.holes())
+        self.assertIn("costs.depreciation_use", self.weak())
+
+    def test_an_average_rate_and_copied_descriptions_show(self):
+        r = {"counted": True, "h": Decimal(8), "nature": "rnd", "why": [], "late_days": 0, "events": 2, "note": "Testování"}
+        rows = [{**r, "person": p, "day": f"2026-04-{d}", "date": dt.date(2026, 4, d)} for p in ("eva", "jan") for d in (13, 14, 15)]
+        recon = [{"person": p, "month": "2026-04", "payroll_total": Decimal(1000), "paid_hours": Decimal(30),
+                  "rnd_hours": Decimal(24), "problem": ""} for p in ("eva", "jan")]
+        self.file("payroll.csv", "person,month,gross,employer_costs,paid_hours,document\n")
+        f = inspector.Findings(inspector.Authorities())
+        inspector.records(f, Case(self.dir), [], rows, {"recon": recon, "lines": []})
+        self.assertLessEqual({"payroll.same_rate", "hours.repeated_description", "hours.capacity"}, {x["check"] for x in f.list})
+
+    def test_every_cited_source_was_read(self):
+        for k, a in inspector.Authorities().all.items():
+            self.assertIn(a["read"], ("read_full", "not_applicable"), k)
+            self.assertTrue(a["read"] == "not_applicable" or a["quotes"], k)
 
     def test_every_check_cites_something_and_says_when_nobody_read_it(self):
         os.remove(self.dir + "/hours.csv")
@@ -331,9 +382,23 @@ class Firm(unittest.TestCase):
                   "Kontrola bude probíhat průběžně po etapách.\nŘešitelé: tým.\n" + "Text. " * 40)
         code, said = self.run_cli("inspect-document", self.dir + "/d.md")
         self.assertEqual(code, 0)
-        for w in ("text.goal_generic", "text.control_generic", "text.costs", "text.approval", "UNVERIFIED", "Not tax advice"):
+        for w in ("text.goal_generic", "text.control_generic", "text.costs", "text.approval", "text.period_not_exact", "text.no_starting_state",
+                  "text.activity", "Not tax advice"):
             self.assertIn(w, said)
-        self.assertNotIn("text.period", said)
+        self.assertNotIn("text.period`", said)
+
+    def test_a_sound_document_raises_nothing(self):
+        self.file("d.md", "Projekt experimentálního vývoje.\nDoba řešení projektu: od 1. 2. 2026 do 30. listopadu 2026.\n"
+                  "Výchozí stav: spáruje se 60 % řádků.\nCílem projektu je párovat 95 % řádků na sadě A.\n"
+                  "Předpokládané výdaje 2026: 100 Kč, celkem 100 Kč.\nZpůsob kontroly: vedoucí měsíčně, kritéria: podíl na sadě A, "
+                  "zápis.\nŘešitelé: Eva Vymyšlená.\nTechnická nejistota: a. Novost: b.\nSchválila dne 1. 5. 2026, podpis: Eva.\n")
+        said = self.run_cli("inspect-document", self.dir + "/d.md")[1]
+        self.assertIn("holes 0 · weak spots 0", said)
+        self.file("d.md", "Cílem projektu je řešit 95 % zakázek podle požadavků zákazníků.\nOcenitelný prvek novosti a vyjasnění "
+                  "výzkumné nebo technické\nnejistoty.\n" + "Text. " * 40)
+        said = self.run_cli("inspect-document", self.dir + "/d.md")[1]
+        self.assertIn("text.goal_umbrella", said)
+        self.assertIn("text.copied_guideline", said)
 
     # what a person opens
 

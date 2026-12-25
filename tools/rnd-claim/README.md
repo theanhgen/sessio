@@ -4,8 +4,8 @@ Turns coding sessions and git history into evidence for a Czech R&D tax deductio
 Forschungszulage time record), then attacks the file the way a tax inspector might.
 
 **The output is evidence for a qualified tax adviser to review. It is not tax advice and doesn't decide
-whether anything is eligible.** Nobody has yet read a full ruling or the current statute for this tool: its
-checks rest on search summaries, and every one says `UNVERIFIED` until that changes.
+whether anything is eligible.** The checks rest on 23 rulings of the Supreme Administrative Court and sections
+34 to 34e of the Income Tax Act, all read in full by machine. No lawyer or adviser has confirmed the reading.
 
 It is a separate tool. It reads `sessions digest --json` and `git log`, needs Python 3.11 or newer and nothing
 else, and sends nothing anywhere. Only `collect.py` uses the network.
@@ -36,19 +36,31 @@ A stated hour counts only if the person who did the work confirmed it, called it
 another named source for that day, attendance doesn't contradict it, and the day is **on or after the
 project's notification date**. Without a notification date nothing counts. Everything left out is listed with
 its reason. Wages are the month's actual cost times confirmed hours over paid hours, and the parts add up to
-payroll to the last heller. Services, software and AI usage stay out until the adviser says otherwise.
+payroll to the last heller. Services, software and AI usage stay out: section 34b(2) excludes services and
+licence fees, with a few exceptions for the adviser to judge.
 
 ## Rulings
 
-`rulings.json` holds what the checks rest on. An entry may carry a `quote` only when it is marked `read_full`
-and the quote stands word for word in a ruling under `corpus/rulings`; otherwise the tool refuses to start.
+`rulings.json` holds what the checks rest on. An entry may carry `quotes` only when it is marked `read_full`.
+Where the ruling or statute text is under `corpus/`, each quote must stand in it word for word or the tool refuses
+to start. The texts aren't published, so a fresh copy can't recheck until you run the collector.
+
+**Mind the wording.** Most of these rulings apply the law as it was before 2019. Since then:
+
+- Costs count from the day of the notification (s. 34ba, 34b), and the documentation is approved by the return
+  deadline (s. 34c(2)). Before, the project had to be approved before the work began.
+- If the tax office has doubts, the contents may be proved by further evidence (s. 34c(5)), though not in proceedings
+  opened before Act 462/2023 took effect. The strict rulings on defects that can't be repaired are older, and no
+  ruling read here applies the new rule.
+- Act 360/2025 dropped the experts' qualification and form of employment. All their names are still required.
+- The wording read is shown as in force until 31 December 2026. **Check it again from January 2027.**
 
 ```sh
 python3 tools/rnd-claim/collect.py
 ```
 
 It fetches the documents in `corpus/seeds.json` from vyhledavac.nssoud.cz and www.zakonyprolidi.cz, and
-sections 34a to 34e of the Income Tax Act. One request every five seconds or more, robots.txt obeyed, nothing
+sections 34 to 34e of the Income Tax Act with their transitional rules. One request every five seconds or more, robots.txt obeyed, nothing
 fetched twice; run it again to go on. PDFs need `pdftotext` (poppler-utils) or `pypdf`. It writes:
 
 | Path | |
@@ -71,6 +83,8 @@ builder had already seen; they aren't a fair test if they end up withheld.
 - sessio 1.9.2 doesn't list cloud sessions and its digest covers Claude only. `build --transcript FILE` reads one
   Claude Code transcript directly.
 - `inspect-document` finds what is missing or generic. It can't tell whether a section is any good.
+- The checks look at a firm's file. They don't cover how a dispute was run: late arguments, time limits, whether the
+  tax office should have called an expert, or whether an earlier audit protects the firm (three rulings say no).
 - Nothing here predicts how a dispute would end.
 
 Tests: `python3 -m unittest discover -s tools/rnd-claim/tests`. They use a made-up firm and a local server.

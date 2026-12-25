@@ -47,6 +47,7 @@ def czech(case, p, entries, hours, today):
     goals = []
     for n, g in enumerate(p["goals"], 1):
         goals += [f"### Cíl {n} / *Goal {n}*", f"- {v(g.get('goal_cs'))}", f"- *{v(g.get('goal_en'), GAP_EN)}*",
+                  f"- Výchozí stav / *starting state*: {v(g.get('baseline_cs') or g.get('baseline_en'))}",
                   f"- Jak se pozná splnění / *how it is assessed*: {v(g.get('measure'))}",
                   f"- Do kdy / *by*: {v(g.get('by'))}"]
     part("c", "Cíle projektu", "Goals: achievable during the project, assessable after it",

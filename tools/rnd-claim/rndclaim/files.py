@@ -29,7 +29,7 @@ def blank_project():
         "control": {"who": None, "how_often": None, "criteria_cs": None, "criteria_en": None, "record": None},
         "expected_costs": {}, "expected_total": None,
         "experts": [],
-        "ordered_by_customer": None, "public_funding": None,
+        "ordered_by_customer": None, "public_funding": None, "annual_report_agrees": None,
         "approval": {"approved_on": None, "approved_by": None, "authority": None, "fingerprint": None},
         "changes": [],
         "germany": {"bsfz_id": None, "short_name": None},

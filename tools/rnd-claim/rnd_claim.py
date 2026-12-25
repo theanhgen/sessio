@@ -112,7 +112,8 @@ def templates(_):
     print(f"# {NOTICE['en']}\npayroll.csv     {','.join(costs.PAYROLL)}\n"
           "                month is YYYY-MM; person is the id from case.json; document is the payslip or run number\n"
           "attendance.csv  person,day,hours,absence\n                one row per person and day; absence: vacation, sick …\n"
-          f"costs.csv       {','.join(costs.COSTS)}\n                kind: {', '.join(sorted(costs.KINDS))}")
+          f"costs.csv       {','.join(costs.COSTS)}\n                kind: {', '.join(sorted(costs.KINDS))}\n"
+          "                for material add issue_slip: the slip saying what went into which prototype, when and how much")
 
 
 def main(argv=None):

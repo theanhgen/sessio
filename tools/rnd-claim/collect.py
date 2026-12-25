@@ -262,7 +262,7 @@ class Corpus:
 
 
 def statute(web, url, folder):
-    """Sections 34a to 34e of the Income Tax Act as the site shows them today."""
+    """Section 34, sections 34a to 34e and their transitional rules, as the site shows them today."""
     path = os.path.join(folder, "statute", "586-1992-s34.txt")
     if os.path.exists(path):
         return "already here"
@@ -272,15 +272,25 @@ def statute(web, url, folder):
     text = ruling.tidy(ruling.html_text(raw))
     parts = {}
     # A contents list repeats the headings, so keep the longest text found under each.
-    for m in re.finditer(r"^ ?§ ?(34[a-e][a-z]?)\b(.*?)(?=^ ?§ ?\d+[a-z]*\b|\Z)", text, re.M | re.S):
+    for m in re.finditer(r"^ ?§ ?(34(?:[a-e][a-z]?)?)\b(.*?)(?=^ ?§ ?\d+[a-z]*\b|\Z)", text, re.M | re.S):
         if len(m.group(0)) > len(parts.get(m.group(1), "")):
             parts[m.group(1)] = m.group(0)
     if len(parts.get("34c", "")) < 300:
         write_bytes(os.path.join(folder, "statute", "586-1992-page.txt"), text.encode())
         return "fetched, but section 34c was not found; the page text is in statute/586-1992-page.txt"
-    head = f"# Act 586/1992, sections 34a-34e, from {url}, fetched {time.strftime('%Y-%m-%d')}\n# {NOTICE['en']}\n\n"
+    law, rules = "", []
+    for p in text.split("\n\n"):
+        m = re.search(r"Přechodná ustanovení zavedena (zákonem č\. \S+ Sb\.[^\n]*)", p)
+        law = m.group(1).strip() if m else law
+        if law and not m and re.search(r"§ 34[a-e]?\b.*výzkum|výzkum.*§ 34[a-e]?\b|§ 34[a-e]", p, re.S):
+            rules.append(f"{law}: {p.strip()}")
+    if rules:
+        parts["transitional"] = "§ transitional\n\n" + "\n\n".join(rules)
+    version = re.search(r"Aktuální znění ([\d.]+ - [\d.]+)?", text)
+    shown = version.group(1) if version and version.group(1) else "not stated"
+    head = f"# Act 586/1992, sections 34 to 34e, wording in force {shown}, from {url}, fetched {time.strftime('%Y-%m-%d')}\n# {NOTICE['en']}\n\n"
     write_bytes(path, (head + "\n\n".join(parts[k].strip() for k in sorted(parts))).encode())
-    return f"{len(parts)} sections"
+    return f"{len(parts)} parts"
 
 
 def main(argv=None):

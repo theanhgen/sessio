@@ -1,266 +1,584 @@
 {
- "about": "What the inspector's checks rest on. `read` is summary_only until somebody has read the source itself. Then set it to read_full; only then may an entry carry a `quote`, and the tool checks that quote word for word against corpus/rulings.",
+ "about": "What the inspector's checks rest on. `read_full` means the whole ruling, or the whole section as shown on 2026-12-25, was read. Only then may an entry carry `quotes`; where corpus/ holds the source, the tool checks them word for word. Machine-read: a qualified person hasn't confirmed the summaries.",
  "authorities": {
-  "5 Afs 56/2024": {
-   "kind": "ruling",
-   "read": "summary_only",
-   "label": "NSS 5 Afs 56/2024",
-   "case": "5 Afs 56/2024",
-   "decided_on": "2024-11-22",
-   "outcome": "taxpayer's complaint dismissed",
-   "says": "Formal defects in the project were enough to refuse the deduction, among them that not all researchers were named; its goals reportedly weren't concrete; the project must stand on its own and can't be completed later.",
-   "via": [
-    "https://www.zakonyprolidi.cz/judikat/nsscr/5-afs-56-2024-70",
-    "https://www.ey.com/cs_cz/technical/tax/tax-alerts/2024/11/odpocet-na-podporu-vyzkumu-a-vyvoje-formalni-nalezitosti-projektu"
-   ],
-   "caution": "The 2026 amendment reportedly dropped qualifications and form of employment from the documentation; whether names are still required has to be checked in the statute."
-  },
   "3 Afs 304/2016": {
    "kind": "ruling",
-   "read": "summary_only",
+   "read": "read_full",
    "label": "NSS 3 Afs 304/2016",
    "case": "3 Afs 304/2016",
-   "decided_on": null,
-   "outcome": null,
-   "says": "If the formal requirements of the project aren't met, the tax office needn't examine whether the work was research at all.",
+   "decided_on": "2018-03-28",
+   "outcome": "taxpayer's complaint dismissed",
+   "favours": "tax authority",
+   "tax_years": "2009",
+   "says": "The project must be one complete document made in advance. Without the readable name of an authorised approver even an otherwise perfect project fails, and the tax office needn't go on to ask whether the work was research.",
+   "quotes": [
+    "bez podpisu identifikovatelné osoby oprávněné ke schválení projektu je i jinak formálně perfektní projekt nedostatečný"
+   ],
    "via": [
-    "https://danovky.cz/cs/prednost-obsahu-pred-formou-u-odpoctu-na-vyzkum-a-vyvoj-neplati"
-   ]
+    "https://www.zakonyprolidi.cz/judikat/nsscr/3-afs-304-2016-37"
+   ],
+   "caution": "The rule on completing the project later has since changed: see s. 34c(5)."
   },
   "8 Afs 169/2020": {
    "kind": "ruling",
-   "read": "summary_only",
+   "read": "read_full",
    "label": "NSS 8 Afs 169/2020",
    "case": "8 Afs 169/2020",
    "decided_on": "2022-07-22",
-   "outcome": null,
-   "says": "Missing formal requirements can't be cured afterwards by pointing to other documents about how the project was carried out.",
-   "via": [
-    "https://www.ey.com/cs_cz/technical/tax/tax-alerts/2025/10/nss-vydal-dalsi-rozhodnuti-k-odpoctu-na-vyzkum-a-vyvoj-hodnoceni-vysledku"
+   "outcome": "tax authority's complaint upheld, judgment quashed (other costs partly open)",
+   "favours": "tax authority",
+   "tax_years": "2012",
+   "says": "One named engineer checking once a year with a written record wasn't enough: the project gave no rules or criteria for judging success. Defects can't be repaired by pointing to other papers.",
+   "quotes": [
+    "Nebylo nijak vymezeno, podle jakých pravidel (kritérií, metodiky) se mělo po věcné stránce hodnotit, zda a do jaké míry bylo řešení projektu úspěšné."
    ],
-   "caution": "Date comes from a commentary. A 2024 amendment of s. 34c reportedly lets the content be proven by other evidence when the tax office has doubts."
-  },
-  "1 Afs 357/2021": {
-   "kind": "ruling",
-   "read": "summary_only",
-   "label": "NSS 1 Afs 357/2021",
-   "case": "1 Afs 357/2021",
-   "decided_on": null,
-   "outcome": null,
-   "says": "Formal defects in the project couldn't be cured by witness testimony.",
    "via": [
-    "https://www.zakonyprolidi.cz/judikat/nsscr/1-afs-357-2021-50"
+    "https://www.zakonyprolidi.cz/judikat/nsscr/8-afs-169-2020-56"
    ]
   },
-  "1 Afs 341/2024": {
+  "10 Afs 16/2021": {
    "kind": "ruling",
-   "read": "summary_only",
-   "label": "NSS 1 Afs 341/2024",
-   "case": "1 Afs 341/2024",
-   "decided_on": "2025-10-02",
+   "read": "read_full",
+   "label": "NSS 10 Afs 16/2021",
+   "case": "10 Afs 16/2021",
+   "decided_on": "2023-06-22",
    "outcome": "taxpayer's complaint dismissed",
-   "says": "A project that only promised monitoring by phases didn't define how progress and results would be checked and assessed.",
-   "via": [
-    "https://vyhledavac.nssoud.cz/DokumentOriginal/Index/745730",
-    "https://www.ey.com/cs_cz/technical/tax/tax-alerts/2025/10/nss-vydal-dalsi-rozhodnuti-k-odpoctu-na-vyzkum-a-vyvoj-hodnoceni-vysledku"
+   "favours": "tax authority",
+   "tax_years": "2012-2014",
+   "says": "Goals too general, control only by “internal procedures” and team meetings, doubts about approval dates (annual reports said the firm did no research), and cost records compiled backwards. The controller's name isn't required, but the mechanism, role and frequency are.",
+   "quotes": [
+    "není zřejmé, jakými vnitřními procedurami bude kontrola prováděna, jaký vývojový tým bude hodnotit postupy při řešení projektu",
+    "nelze „dohánět“ nedostatky této evidence následným zjišťováním a dokazováním, co a jak vlastně bylo (či mělo) být v takové evidenci evidováno"
    ],
-   "caution": "The date was seen in the text by a search summary; it may not be the decision date."
-  },
-  "9 Afs 63/2024": {
-   "kind": "ruling",
-   "read": "summary_only",
-   "label": "NSS 9 Afs 63/2024",
-   "case": "9 Afs 63/2024",
-   "decided_on": null,
-   "outcome": null,
-   "says": "Wage records must let each worker's hours on a specific project be shown.",
    "via": [
-    "https://vyhledavac.nssoud.cz/DokumentOriginal/Index/722683"
-   ],
-   "caution": "Summaries disagree on how far it helped the taxpayer. Read it first."
-  },
-  "21 Afs 21/2025": {
-   "kind": "ruling",
-   "read": "summary_only",
-   "label": "NSS 21 Afs 21/2025",
-   "case": "21 Afs 21/2025",
-   "decided_on": "2025-07-25",
-   "outcome": null,
-   "says": "Without sufficient records of each worker's hours, research costs can't be derived from them.",
-   "via": [
-    "https://vyhledavac.nssoud.cz/DokumentOriginal/Index/743746",
-    "https://www.epravo.cz/top/clanky/oddelena-evidence-nakladu-na-vyzkum-a-vyvoj-120007.html"
-   ],
-   "caution": "One summary didn't show the court's own outcome."
-  },
-  "3 Afs 115/2024": {
-   "kind": "ruling",
-   "read": "summary_only",
-   "label": "NSS 3 Afs 115/2024",
-   "case": "3 Afs 115/2024",
-   "decided_on": null,
-   "outcome": null,
-   "says": "Payroll sheets and personnel cost records weren't accepted because it wasn't shown that they matched reality.",
-   "via": [
-    "https://www.ey.com/cs_cz/technical/tax/tax-alerts/2025/12/odpocet-na-podporu-vyzkumu-a-vyvoje-evidence-mzdovych-nakladu",
-    "https://vyhledavac.nssoud.cz/DokumentOriginal/Index/747253"
+    "https://vyhledavac.nssoud.cz/DokumentOriginal/Index/712056"
    ]
-  },
-  "7 Afs 161/2025": {
-   "kind": "ruling",
-   "read": "summary_only",
-   "label": "NSS 7 Afs 161/2025",
-   "case": "7 Afs 161/2025",
-   "decided_on": null,
-   "outcome": null,
-   "says": "Records under attack: hand-kept timesheets turned into monthly summaries, no description of the work, project hours exceeding attendance, project work on a day of leave, and yearly average hourly rates instead of each month's actual cost.",
-   "via": [
-    "https://www.danovykonzultant.cz/reserse/7-afs-161-2025-50"
-   ],
-   "caution": "The summary attributes these points to the regional court and the tax authority, not to the Supreme Administrative Court."
   },
   "10 Afs 12/2021": {
    "kind": "ruling",
-   "read": "summary_only",
+   "read": "read_full",
    "label": "NSS 10 Afs 12/2021",
    "case": "10 Afs 12/2021",
-   "decided_on": null,
-   "outcome": null,
-   "says": "The first-hand record of hours worked was missing and hours were reported unsystematically.",
+   "decided_on": "2023-08-04",
+   "outcome": "taxpayer's complaint dismissed",
+   "favours": "tax authority",
+   "tax_years": "2010-2011",
+   "says": "Projects were written only after work had begun, and preparing a detailed customer offer already counted as project work. Hours were recorded unsystematically, the first-hand assembly sheets weren't handed over, attendance wasn't shown, and staff costs must be the actual ones.",
+   "quotes": [
+    "ze sestavy nebylo zřejmé, kdy konkrétně a kolik hodin se daný pracovník věnoval práci na jednotlivém projektu",
+    "daňový subjekt musí průkazně doložit všechny osobní náklady ve skutečné výši (nikoli ve výši odhadované či kalkulované)"
+   ],
    "via": [
-    "https://www.zakonyprolidi.cz/judikat/nsscr/10-afs-12-2021-75"
+    "https://vyhledavac.nssoud.cz/DokumentOriginal/Index/713391"
+   ],
+   "caution": "Approval before the start was the old rule. Now costs count from the notification and the documentation is approved by the return deadline."
+  },
+  "5 Afs 269/2021": {
+   "kind": "ruling",
+   "read": "read_full",
+   "label": "NSS 5 Afs 269/2021",
+   "case": "5 Afs 269/2021",
+   "decided_on": "2022-12-16",
+   "outcome": "tax authority's complaint upheld, judgment quashed",
+   "favours": "tax authority",
+   "tax_years": "2014",
+   "says": "The firm must prove two things: that the project is research, and that each cost was spent on it. Records must tie each document to a cost. Unconvincing records are a question of proof, not a formal defect.",
+   "quotes": [
+    "aby na jejím základě bylo možno propojit jednotlivé účetní doklady s evidovanými výdaji (náklady)"
+   ],
+   "via": [
+    "https://vyhledavac.nssoud.cz/DokumentOriginal/Index/706554"
+   ],
+   "caution": "Sent back to the lower court: whether these records were enough wasn't decided."
+  },
+  "1 Afs 63/2023": {
+   "kind": "ruling",
+   "read": "read_full",
+   "label": "NSS 1 Afs 63/2023",
+   "case": "1 Afs 63/2023",
+   "decided_on": "2023-09-14",
+   "outcome": "taxpayer's complaint dismissed",
+   "favours": "tax authority",
+   "tax_years": "2014-2016",
+   "says": "Vague goals alone were enough: “lighter” paving without the starting weight. Control said only that a team would meet. Material slips didn't say what went into the project and what into ordinary business, and a later calculation couldn't replace them.",
+   "quotes": [
+    "Není totiž zřejmá výchozí hmotnost, ke které je možné toto snížení hmotnosti vztáhnout.",
+    "Tento nedostatek pak nelze nahradit dodatečným výpočtem spotřebovaného materiálu."
+   ],
+   "via": [
+    "https://vyhledavac.nssoud.cz/DokumentOriginal/Index/714395"
    ]
   },
-  "3 Afs 226/2024": {
+  "1 Afs 89/2023": {
    "kind": "ruling",
-   "read": "summary_only",
-   "label": "NSS 3 Afs 226/2024",
-   "case": "3 Afs 226/2024",
-   "decided_on": null,
-   "outcome": null,
-   "says": "Contradictions in witness statements can weaken the records of time.",
+   "read": "read_full",
+   "label": "NSS 1 Afs 89/2023",
+   "case": "1 Afs 89/2023",
+   "decided_on": "2023-10-09",
+   "outcome": "taxpayer's complaint dismissed",
+   "favours": "tax authority",
+   "tax_years": "2014-2015",
+   "says": "Goals without measurable target values fail. The project must stand by itself; expert opinions and proof that the work really happened don't make up for it.",
+   "quotes": [
+    "není zřejmá dosažitelnost a ani to, co konkrétně má být následně vyhodnoceno, nejsou uvedeny žádné měřitelné cílové hodnoty"
+   ],
    "via": [
-    "https://vyhledavac.nssoud.cz/DokumentOriginal/Index/748048"
+    "https://vyhledavac.nssoud.cz/DokumentOriginal/Index/715001"
    ]
   },
-  "4 Afs 215/2024": {
+  "5 Afs 283/2022": {
    "kind": "ruling",
-   "read": "summary_only",
-   "label": "NSS 4 Afs 215/2024",
-   "case": "4 Afs 215/2024",
-   "decided_on": "2025-01-29",
-   "outcome": null,
-   "says": "The dispute was mainly about separate records of research costs.",
+   "read": "read_full",
+   "label": "NSS 5 Afs 283/2022",
+   "case": "5 Afs 283/2022",
+   "decided_on": "2023-11-29",
+   "outcome": "taxpayer's complaint dismissed",
+   "favours": "tax authority",
+   "tax_years": "2014-2016",
+   "says": "Start and end must be exact days, expected costs must be given for every year, and a goal must be the firm's own work, not a step that depends on others such as registration of a drug.",
+   "quotes": [
+    "bylo tedy i v roce 2013 nezbytné uvést konkrétní datum doby zahájení a doby ukončení řešení projektu",
+    "Zákon jasně stanoví požadavek uvedení výdajů předpokládaných, ani tyto však stěžovatelka pro jednotlivé roky neuvedla."
+   ],
    "via": [
-    "https://vyhledavac.nssoud.cz/DokumentOriginal/Index/738622",
-    "https://www.pravniprostor.cz/clanky/financni-pravo/oddelena-evidence-nakladu-na-vyzkum-vyvoj-co-rika-aktualni-rozsudek-nejvyssiho-spravniho-soudu"
+    "https://vyhledavac.nssoud.cz/DokumentOriginal/Index/716339"
+   ]
+  },
+  "2 Afs 240/2022": {
+   "kind": "ruling",
+   "read": "read_full",
+   "label": "NSS 2 Afs 240/2022",
+   "case": "2 Afs 240/2022",
+   "decided_on": "2024-03-21",
+   "outcome": "taxpayer's complaint dismissed",
+   "favours": "tax authority",
+   "tax_years": "2015",
+   "says": "Umbrella goals wide enough for any unrelated customer order can't be assessed. Parts of the project were copied from the ministry's guideline. An earlier audit without objections gave no protection.",
+   "quotes": [
+    "byla pouze zkopírována relevantní pasáž zmíněného pokynu"
+   ],
+   "via": [
+    "https://vyhledavac.nssoud.cz/DokumentOriginal/Index/719760"
+   ]
+  },
+  "3 Afs 62/2022": {
+   "kind": "ruling",
+   "read": "read_full",
+   "label": "NSS 3 Afs 62/2022",
+   "case": "3 Afs 62/2022",
+   "decided_on": "2024-04-19",
+   "outcome": "tax authority's complaint dismissed",
+   "favours": "taxpayer",
+   "tax_years": "2012",
+   "says": "Analysis, contract talks and estimates of price and time before approval aren't research yet, so they don't show that the project began early. The tax office needed an expert to say otherwise.",
+   "quotes": [
+    "Typicky půjde o předběžné analytické práce, vyjednávání o smlouvě se zákazníkem, odhad doby a ceny dodání atp."
+   ],
+   "via": [
+    "https://vyhledavac.nssoud.cz/DokumentOriginal/Index/720694"
+   ]
+  },
+  "9 Afs 63/2024": {
+   "kind": "ruling",
+   "read": "read_full",
+   "label": "NSS 9 Afs 63/2024",
+   "case": "9 Afs 63/2024",
+   "decided_on": "2024-06-27",
+   "outcome": "taxpayer's complaint dismissed",
+   "favours": "tax authority",
+   "tax_years": "2015-2016",
+   "says": "Hours must be assignable to a specific project. Records named projects already finished or not yet begun, material records didn't match the accounts, and costs two to three times the estimate weren't explained.",
+   "quotes": [
+    "Mzdové náklady musí být v evidenci zachyceny tak, aby odpracované hodiny daného pracovníka byly přiřaditelné ke konkrétnímu projektu VaV činnosti.",
+    "evidence nákladů na materiál neodpovídala účetnictví a nebyla z ní patrna vazba vynaložených nákladů na konkrétní projekty"
+   ],
+   "via": [
+    "https://vyhledavac.nssoud.cz/DokumentOriginal/Index/722683"
+   ]
+  },
+  "6 Afs 76/2024": {
+   "kind": "ruling",
+   "read": "read_full",
+   "label": "NSS 6 Afs 76/2024",
+   "case": "6 Afs 76/2024",
+   "decided_on": "2024-08-29",
+   "outcome": "taxpayer's complaint dismissed",
+   "favours": "tax authority",
+   "tax_years": "2015-2016",
+   "says": "The project didn't describe the technology before and after, nor criteria for judging progress. Either defect alone was enough.",
+   "quotes": [
+    "Důležitým nedostatkem projektu byl rovněž chybějící popis stavu výrobní technologie před zahájením projektu a po jeho předpokládaném dokončení.",
+    "Projekt nespecifikoval jasná kritéria, dle kterých se měl postup řešení projektu a jeho výsledky hodnotit, což souvisí s nedostatečně vymezeným cílem projektu."
+   ],
+   "via": [
+    "https://vyhledavac.nssoud.cz/DokumentOriginal/Index/724537"
    ]
   },
   "5 Afs 263/2023": {
    "kind": "ruling",
-   "read": "summary_only",
+   "read": "read_full",
    "label": "NSS 5 Afs 263/2023",
    "case": "5 Afs 263/2023",
    "decided_on": "2024-09-16",
    "outcome": "taxpayer's complaint dismissed",
-   "says": "Pilot production runs weren't research; not everything that improves the final product is.",
+   "favours": "tax authority",
+   "tax_years": "2014-2015",
+   "says": "Fixing small faults in a verification series isn't research; not everything that improves the final product is. Genuine development would have left detailed records.",
+   "quotes": [
+    "nikoliv každou činnost, která vede ke zkvalitnění finálního výrobku"
+   ],
    "via": [
-    "https://www.zakonyprolidi.cz/judikat/nsscr/5-afs-263-2023-32"
+    "https://vyhledavac.nssoud.cz/DokumentOriginal/Index/724837"
+   ],
+   "caution": "Not an absolute bar: a pilot series can count if further research follows from it."
+  },
+  "5 Afs 56/2024": {
+   "kind": "ruling",
+   "read": "read_full",
+   "label": "NSS 5 Afs 56/2024",
+   "case": "5 Afs 56/2024",
+   "decided_on": "2024-11-22",
+   "outcome": "taxpayer's complaint dismissed",
+   "favours": "tax authority",
+   "tax_years": "2015-2017",
+   "says": "A software case lost on three grounds: doubts that the project came before the work (it overlapped an earlier subsidised one), goals that said almost nothing about the starting state or the uncertainty, and 10 people named where the firm's own timesheets had 46.",
+   "quotes": [
+    "Projekty nespecifikují, jaký byl stav poznání problematiky před počátkem projektu ani jaké technické nejistoty musí stěžovatelka v rámci výzkumu a vývoje překonat.",
+    "vysvětlit, na základě jakých nepředvídaných okolností se do řešení projektu zapojil i pracovník, který nebyl v projektu uveden"
+   ],
+   "via": [
+    "https://vyhledavac.nssoud.cz/DokumentOriginal/Index/736769"
    ]
   },
-  "3 Afs 15/2025": {
+  "1 Afs 21/2024": {
    "kind": "ruling",
-   "read": "summary_only",
-   "label": "NSS 3 Afs 15/2025",
-   "case": "3 Afs 15/2025",
-   "decided_on": null,
-   "outcome": null,
-   "says": "Showing what the activities behind the results really were is essential.",
-   "via": [],
-   "caution": "The document number wasn't identified."
-  },
-  "1 Afs 122/2025": {
-   "kind": "ruling",
-   "read": "summary_only",
-   "label": "NSS 1 Afs 122/2025",
-   "case": "1 Afs 122/2025",
-   "decided_on": null,
-   "outcome": null,
-   "says": "Merely providing a service inside somebody else's research project isn't enough.",
+   "read": "read_full",
+   "label": "NSS 1 Afs 21/2024",
+   "case": "1 Afs 21/2024",
+   "decided_on": "2024-12-12",
+   "outcome": "tax authority's complaint upheld, judgment quashed",
+   "favours": "tax authority",
+   "tax_years": "2014-2016",
+   "says": "Framework programmes with goals wide enough for any future order fail, and customer papers can't fill the gap.",
+   "quotes": [
+    "zařadit neomezené množství budoucích zakázek, nelze považovat za průkazné a reálně vyhodnotitelné"
+   ],
    "via": [
-    "https://www.forvismazars.com/cz/cs/prehledy/newslettery/newslettery-z-danove-oblasti/forvis-mazars-tax-view-archiv/odpocet-na-vyzkum-a-vyvoj-v-roce-2026"
+    "https://vyhledavac.nssoud.cz/DokumentOriginal/Index/737373"
+   ],
+   "caution": "Said in passing: a framework may do if annexes with the concrete tasks are approved together with it."
+  },
+  "2 Afs 352/2023": {
+   "kind": "ruling",
+   "read": "read_full",
+   "label": "NSS 2 Afs 352/2023",
+   "case": "2 Afs 352/2023",
+   "decided_on": "2024-12-18",
+   "outcome": "taxpayer's complaint upheld, judgment and tax decision quashed",
+   "favours": "taxpayer",
+   "tax_years": "2014-2015",
+   "says": "Short goals were specific enough because they said what the custom workplace should do and achieve. A step that isn't quite ordinary is enough; it needn't be a breakthrough.",
+   "quotes": [
+    "stručnost definice cílů nemůže být sama o sobě překážkou pro uznání odčitatelné položky"
+   ],
+   "via": [
+    "https://vyhledavac.nssoud.cz/DokumentOriginal/Index/737534"
+   ],
+   "caution": "Whether the work was research wasn't decided."
+  },
+  "4 Afs 215/2024": {
+   "kind": "ruling",
+   "read": "read_full",
+   "label": "NSS 4 Afs 215/2024",
+   "case": "4 Afs 215/2024",
+   "decided_on": "2025-01-29",
+   "outcome": "tax authority's complaint dismissed",
+   "favours": "taxpayer",
+   "tax_years": "2013",
+   "says": "The taxpayer won on records: team list, hours per project, payslips and slips saying which material went out when, how much and for which prototype fitted together. Proof of each person's task on every single day wasn't needed.",
+   "quotes": [
+    "skladové výdejky konkrétně uvádí, jaký materiál, kdy a v jakém množství byl vydán na vývojovou dílnu pro účely zhotovení konkrétního prototypu"
+   ],
+   "via": [
+    "https://vyhledavac.nssoud.cz/DokumentOriginal/Index/738622"
    ]
   },
-  "6 Afs 107/2025": {
+  "3 Afs 301/2023": {
    "kind": "ruling",
-   "read": "summary_only",
-   "label": "NSS 6 Afs 107/2025",
-   "case": "6 Afs 107/2025",
-   "decided_on": null,
-   "outcome": null,
-   "says": "Merely providing a service inside somebody else's research project isn't enough.",
+   "read": "read_full",
+   "label": "NSS 3 Afs 301/2023",
+   "case": "3 Afs 301/2023",
+   "decided_on": "2025-02-28",
+   "outcome": "taxpayer's complaint dismissed",
+   "favours": "tax authority",
+   "tax_years": "2012-2013",
+   "says": "Correct hours didn't help because wages were priced at one average rate for a whole division. An individual's own monthly or yearly average would have done.",
+   "quotes": [
+    "jaká výše mzdových nákladů byla u každého jednotlivého zaměstnance skutečně vynaložena"
+   ],
    "via": [
-    "https://www.forvismazars.com/cz/cs/prehledy/newslettery/newslettery-z-danove-oblasti/forvis-mazars-tax-view-archiv/odpocet-na-vyzkum-a-vyvoj-v-roce-2026"
+    "https://vyhledavac.nssoud.cz/DokumentOriginal/Index/739528"
    ]
+  },
+  "6 Afs 116/2024": {
+   "kind": "ruling",
+   "read": "read_full",
+   "label": "NSS 6 Afs 116/2024",
+   "case": "6 Afs 116/2024",
+   "decided_on": "2025-03-27",
+   "outcome": "taxpayer's complaint dismissed",
+   "favours": "tax authority",
+   "tax_years": "2015",
+   "says": "One expert was named and eight more did expert work. That single defect lost the whole deduction, however little time each spent.",
+   "quotes": [
+    "zahrnuje všechny osoby, které se odborně podílejí na řešení projektu, a nikoli pouze odborné garanty řešení projektů"
+   ],
+   "via": [
+    "https://vyhledavac.nssoud.cz/DokumentOriginal/Index/740304"
+   ]
+  },
+  "21 Afs 21/2025": {
+   "kind": "ruling",
+   "read": "read_full",
+   "label": "NSS 21 Afs 21/2025",
+   "case": "21 Afs 21/2025",
+   "decided_on": "2025-07-25",
+   "outcome": "taxpayer's complaint dismissed",
+   "favours": "tax authority",
+   "tax_years": "2018",
+   "says": "Monthly and quarterly totals with the same generic tasks repeated weren't enough. Material was booked straight to consumption without stock records, and depreciation fell because tool time couldn't be shown. Research at almost 70% of capacity while sales grew cast doubt on it all.",
+   "quotes": [
+    "dále obsahují stále se opakující a obecně popsané činnosti",
+    "nebylo možné rozeznat, k jakému účelu byl zakoupený materiál určen"
+   ],
+   "via": [
+    "https://vyhledavac.nssoud.cz/DokumentOriginal/Index/743746"
+   ],
+   "caution": "There is no fixed template for sufficient records."
+  },
+  "1 Afs 357/2021": {
+   "kind": "ruling",
+   "read": "read_full",
+   "label": "NSS 1 Afs 357/2021",
+   "case": "1 Afs 357/2021",
+   "decided_on": "2022-06-07",
+   "outcome": "judgment and tax decision quashed over other costs; the R&D deduction stayed refused",
+   "favours": "mixed",
+   "tax_years": "2014",
+   "says": "The project's required contents can't be added afterwards or first shown in the tax proceedings. For proving costs, though, witnesses can stand in for missing accounting papers.",
+   "quotes": [
+    "projekt je prospektivní dokument, jeho náležitosti tak nelze doplňovat dodatečně"
+   ],
+   "via": [
+    "https://www.zakonyprolidi.cz/judikat/nsscr/1-afs-357-2021-50"
+   ],
+   "caution": "See s. 34c(5) for proceedings opened under the newer wording."
+  },
+  "10 Afs 24/2014": {
+   "kind": "ruling",
+   "read": "read_full",
+   "label": "NSS 10 Afs 24/2014",
+   "case": "10 Afs 24/2014",
+   "decided_on": "2015-06-11",
+   "outcome": "taxpayer's complaint upheld, judgment and tax decisions quashed",
+   "favours": "taxpayer",
+   "tax_years": "2008-2009",
+   "says": "Finishing every customer order with known technology doesn't rule out novelty or technical uncertainty. The firm had stated both for each project, with evidence, and the tax office needed an expert to judge it.",
+   "quotes": [
+    "ocenitelný prvek novosti může být přítomen i v případě použití známých a již dříve používaných technologií"
+   ],
+   "via": [
+    "https://www.zakonyprolidi.cz/judikat/nsscr/10-afs-24-2014-119"
+   ],
+   "caution": "Whether the work was research wasn't decided."
+  },
+  "4 Afs 341/2019": {
+   "kind": "ruling",
+   "read": "read_full",
+   "label": "NSS 4 Afs 341/2019",
+   "case": "4 Afs 341/2019",
+   "decided_on": "2022-06-30",
+   "outcome": "taxpayer's complaint dismissed",
+   "favours": "tax authority",
+   "tax_years": "2015",
+   "says": "Work done to a customer's instructions was a service: the research, its risk and its novelty were the customer's.",
+   "quotes": [
+    "spočívala v plnění jasně stanovených pokynů na základě objednávky zadavatele"
+   ],
+   "via": [
+    "https://www.zakonyprolidi.cz/judikat/nsscr/4-afs-341-2019-47"
+   ],
+   "caution": "Ordered work can still be research when the novelty or uncertainty lies with the supplier."
+  },
+  "s34-4": {
+   "kind": "statute",
+   "read": "read_full",
+   "section": "34",
+   "label": "s. 34(4) Income Tax Act (586/1992)",
+   "says": "The deduction is taken in the period it arose or in the five that follow.",
+   "quotes": [
+    "a to v období, ve kterém vznikl, nebo v 5 po něm bezprostředně následujících obdobích"
+   ],
+   "via": [
+    "https://www.zakonyprolidi.cz/cs/1992-586"
+   ],
+   "caution": "Wording shown as in force 1 August to 31 December 2026; a later one hasn't been seen."
   },
   "s34ba": {
    "kind": "statute",
-   "read": "summary_only",
+   "read": "read_full",
+   "section": "34ba",
    "label": "s. 34ba Income Tax Act (586/1992)",
-   "says": "The tax office must be notified of each project; only costs from the day of notification count, that day included.",
+   "says": "The tax office is notified of each project separately, with the project name and the firm's identification. No fine applies for not filing, but without it nothing counts under s. 34b(1)(a).",
+   "quotes": [
+    "oznámí tuto skutečnost správci daně zvlášť za jednotlivý projekt výzkumu a vývoje"
+   ],
    "via": [
-    "https://financnisprava.gov.cz/assets/cs/prilohy/d-seznam-dani/Informace_avizo_k_VaV.pdf",
-    "https://www.pracepropravniky.cz/zakony/zakon-o-danich-z-prijmu-uplne-zneni/paragraf-34ba/"
-   ]
+    "https://www.zakonyprolidi.cz/cs/1992-586"
+   ],
+   "caution": "Wording shown as in force 1 August to 31 December 2026; a later one hasn't been seen."
+  },
+  "s34b-a": {
+   "kind": "statute",
+   "read": "read_full",
+   "section": "34b",
+   "label": "s. 34b(1)(a) Income Tax Act (586/1992)",
+   "says": "Costs count from the day the notification is filed, that day included, and only for the listed kinds of work: experimental or theoretical work, design, calculations, technology proposals, a functional sample or prototype.",
+   "quotes": [
+    "poplatník vynaložil ode dne podání oznámení o záměru odečíst od základu daně odpočet na podporu výzkumu a vývoje"
+   ],
+   "via": [
+    "https://www.zakonyprolidi.cz/cs/1992-586"
+   ],
+   "caution": "Wording shown as in force 1 August to 31 December 2026; a later one hasn't been seen."
   },
   "s34b": {
    "kind": "statute",
-   "read": "summary_only",
+   "read": "read_full",
+   "section": "34b",
    "label": "s. 34b(1)(c) Income Tax Act (586/1992)",
-   "says": "Research costs must be recorded separately from other costs.",
+   "says": "The costs are recorded separately from other costs.",
+   "quotes": [
+    "jsou evidovány odděleně od ostatních výdajů (nákladů)"
+   ],
    "via": [
-    "https://www.pracepropravniky.cz/zakony/zakon-o-danich-z-prijmu-uplne-zneni/paragraf-34b/"
-   ]
+    "https://www.zakonyprolidi.cz/cs/1992-586"
+   ],
+   "caution": "Wording shown as in force 1 August to 31 December 2026; a later one hasn't been seen."
   },
   "s34b2": {
    "kind": "statute",
-   "read": "summary_only",
+   "read": "read_full",
+   "section": "34b",
    "label": "s. 34b(2) Income Tax Act (586/1992)",
-   "says": "Lists costs that don't count; reported to cover bought services, intangible results and publicly funded costs, with exceptions.",
-   "via": [
-    "https://www.dauc.cz/clanky/8505/danove-reseni-podpory-vyzkumu-a-vyvoje"
+   "says": "Not deductible: costs with any public support; services, except from a public university or research organisation, for proving that a result meets legal requirements, or finance leasing of movables; licence fees; intangible results bought from others, except from a public university or research organisation.",
+   "quotes": [
+    "na něž byla byť jen z části poskytnuta podpora z veřejných zdrojů",
+    "licenční poplatky"
    ],
-   "caution": "The full list hasn't been seen."
+   "via": [
+    "https://www.zakonyprolidi.cz/cs/1992-586"
+   ],
+   "caution": "Wording shown as in force 1 August to 31 December 2026; a later one hasn't been seen."
+  },
+  "s34b3": {
+   "kind": "statute",
+   "read": "read_full",
+   "section": "34b",
+   "label": "s. 34b(3) Income Tax Act (586/1992)",
+   "says": "A cost only partly tied to the project counts only in that part.",
+   "quotes": [
+    "pouze jejich poměrné části"
+   ],
+   "via": [
+    "https://www.zakonyprolidi.cz/cs/1992-586"
+   ],
+   "caution": "Wording shown as in force 1 August to 31 December 2026; a later one hasn't been seen."
   },
   "s34c": {
    "kind": "statute",
-   "read": "summary_only",
+   "read": "read_full",
+   "section": "34c",
    "label": "s. 34c(1) Income Tax Act (586/1992)",
-   "says": "Project documentation: taxpayer, period, goals achievable and assessable, expected costs by year and in total, people responsible, method of control, approval date, approver's name and signature. Approved by the deadline for the tax return.",
-   "via": [
-    "https://www.pracepropravniky.cz/zakony/zakon-o-danich-z-prijmu-uplne-zneni/paragraf-34c/",
-    "https://www.forvismazars.com/cz/cs/prehledy/newslettery/newslettery-z-danove-oblasti/forvis-mazars-tax-view-archiv/odpocet-na-vyzkum-a-vyvoj-v-roce-2026"
+   "says": "The documentation gives the notified name, defines the activity under the R&D Support Act and contains: the taxpayer's identification; start and end day; goals achievable in the period and assessable after it; expected costs for each year from the notification and in total; the names of everyone professionally responsible from the notification on; the method of control and assessment; the approval day; the approver's name and signature.",
+   "quotes": [
+    "cíle projektu, které jsou dosažitelné v době řešení projektu a vyhodnotitelné po jeho ukončení",
+    "jména všech osob, které ode dne podání oznámení"
    ],
-   "caution": "Wording in force from 2026 hasn't been seen."
-  },
-  "MF-17": {
-   "kind": "guidance",
-   "read": "summary_only",
-   "label": "Guideline MF-17 (2020)",
-   "says": "The project name, goals, approval date and approver can't be changed later.",
    "via": [
-    "https://financnisprava.gov.cz/assets/cs/prilohy/d-zakony/Pokyn_mf_17.pdf"
-   ]
-  },
-  "D-288": {
-   "kind": "guidance",
-   "read": "summary_only",
-   "label": "Guideline D-288",
-   "says": "Research is told apart by an appreciable element of novelty and by resolving research or technical uncertainty.",
-   "via": [
-    "https://www.epravo.cz/top/clanky/pokyn-d-288-k-problematice-vyzkumu-a-vyvoje-36607.html"
+    "https://www.zakonyprolidi.cz/cs/1992-586"
    ],
-   "caution": "Reportedly replaced by MF-17 in 2020."
+   "caution": "Wording shown as in force 1 August to 31 December 2026; a later one hasn't been seen."
+  },
+  "s34c2": {
+   "kind": "statute",
+   "read": "read_full",
+   "section": "34c",
+   "label": "s. 34c(2) Income Tax Act (586/1992)",
+   "says": "It must be approved by the deadline for the ordinary tax return, even if nothing is deducted for that period. Otherwise the deduction starts with a later period at the earliest.",
+   "quotes": [
+    "Projektová dokumentace musí být v této lhůtě schválena i v případě, že v takovém období poplatník odpočet na podporu výzkumu a vývoje neodečte od základu daně."
+   ],
+   "via": [
+    "https://www.zakonyprolidi.cz/cs/1992-586"
+   ],
+   "caution": "Wording shown as in force 1 August to 31 December 2026; a later one hasn't been seen."
+  },
+  "s34c3": {
+   "kind": "statute",
+   "read": "read_full",
+   "section": "34c",
+   "label": "s. 34c(3) Income Tax Act (586/1992)",
+   "says": "The approver is a natural person authorised to act for the firm.",
+   "quotes": [
+    "fyzická osoba oprávněná jednat za tohoto poplatníka"
+   ],
+   "via": [
+    "https://www.zakonyprolidi.cz/cs/1992-586"
+   ],
+   "caution": "Wording shown as in force 1 August to 31 December 2026; a later one hasn't been seen."
+  },
+  "s34c4": {
+   "kind": "statute",
+   "read": "read_full",
+   "section": "34c",
+   "label": "s. 34c(4) Income Tax Act (586/1992)",
+   "says": "Changes after approval are recorded. The name and the goals can't change while the project runs.",
+   "quotes": [
+    "Název a cíle projektu výzkumu a vývoje nelze po dobu řešení projektu výzkumu a vývoje měnit."
+   ],
+   "via": [
+    "https://www.zakonyprolidi.cz/cs/1992-586"
+   ],
+   "caution": "Wording shown as in force 1 August to 31 December 2026; a later one hasn't been seen."
+  },
+  "s34c5": {
+   "kind": "statute",
+   "read": "read_full",
+   "section": "34c",
+   "label": "s. 34c(5) Income Tax Act (586/1992)",
+   "says": "If the tax office has doubts, the contents of the documentation can be proved by further evidence.",
+   "quotes": [
+    "lze obsahové náležitosti projektové dokumentace podle odstavce 1 prokazovat dalšími důkazními prostředky"
+   ],
+   "via": [
+    "https://www.zakonyprolidi.cz/cs/1992-586"
+   ],
+   "caution": "It doesn't apply to tax proceedings opened before Act 462/2023 took effect, and no ruling read here applies it. The strict rulings on defects that can't be repaired come from before it. Wording shown as in force 1 August to 31 December 2026; a later one hasn't been seen."
+  },
+  "s34-rules": {
+   "kind": "statute",
+   "read": "read_full",
+   "section": "transitional",
+   "label": "Transitional rules (Acts 80/2019, 462/2023, 360/2025) to the Income Tax Act (586/1992)",
+   "says": "Projects started before Act 80/2019 took effect generally follow the older wording. Act 360/2025 dropped the experts' qualification and form of employment, not their names.",
+   "quotes": [
+    "Na projekty, jejichž řešení bylo zahájeno přede dnem nabytí účinnosti tohoto zákona, se použijí ustanovení § 34a až 34c a § 34e zákona č. 586/1992 Sb., ve znění účinném přede dnem nabytí účinnosti tohoto zákona."
+   ],
+   "via": [
+    "https://www.zakonyprolidi.cz/cs/1992-586"
+   ],
+   "caution": "Wording shown as in force 1 August to 31 December 2026; a later one hasn't been seen."
   },
   "tool": {
    "kind": "tool",

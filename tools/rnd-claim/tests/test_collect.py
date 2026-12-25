@@ -78,6 +78,8 @@ class Collect(unittest.TestCase):
         Court.pages["/robots.txt"] = b"User-agent: *\nDisallow: /private\n"
         law = "§ 34a\nodkaz\n§ 34b\nodkaz\n§ 34c\nodkaz\n§ 35\n" + "".join(
             f"§ 34{x}\n(1) Vymyšlené znění. {'Slova zákona. ' * 40}\n" for x in ("a", "b", "ba", "c")) + "§ 35\nkonec"
+        law = ("Aktuální znění 01.08.2026 - 31.12.2026 (verze 1)\n" + law + "\nPřechodná ustanovení zavedena zákonem č. 1/2025 Sb. "
+               "Čl. II\n1. Něco o výzkumu a vývoji podle § 34c.\n2. Něco jiného.")
         Court.pages["/cs/1992-586"] = page(law)
         self.seed()
 
@@ -116,6 +118,9 @@ class Collect(unittest.TestCase):
             law = f.read()
         self.assertEqual(law.count("(1) Vymyšlené znění."), 4)
         self.assertNotIn("konec", law)
+        self.assertIn("in force 01.08.2026 - 31.12.2026", law)
+        self.assertIn("zákonem č. 1/2025 Sb. Čl. II: 1. Něco o výzkumu a vývoji podle § 34c.", law)
+        self.assertNotIn("Něco jiného", law)
         with open(self.corpus + "/cited.json") as f:
             self.assertEqual(json.load(f), {"99 Afs 1/2010": 12})
 

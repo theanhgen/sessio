@@ -9,9 +9,9 @@ from decimal import ROUND_HALF_UP, Decimal
 from .files import CaseError, day, number, read_csv, write_csv
 
 PAYROLL = ["person", "month", "gross", "employer_costs", "paid_hours", "document"]
-COSTS = ["date", "document", "description", "amount", "project", "kind", "account"]
+COSTS = ["date", "document", "description", "amount", "project", "kind", "account"]  # and, for material, issue_slip
 KINDS = {"material", "depreciation", "energy", "travel", "other", "service", "software", "ai_usage"}
-# Bought services and intangible results are reported to be largely excluded, with exceptions.
+# Section 34b(2) excludes services and licence fees, with a few exceptions only the adviser can grant.
 ASK = {"service", "software", "ai_usage"}
 RECORD = ["project", "date", "kind", "who_or_what", "hours", "source_total", "amount", "counted", "why_not",
           "account", "source"]
@@ -105,7 +105,7 @@ def other(case, today):
             (d and ((first and d < first) or (last and d > last)), "outside the tax period"),
             (not r["document"], "no document number"),
             (not r["account"], "no separate account"),
-            (r["kind"] in ASK, "a bought service or intangible: ask the adviser first"),
+            (r["kind"] in ASK, "a bought service or intangible, excluded by s. 34b(2) but for a few exceptions"),
         ) if bad]
         lines.append({"project": r["project"], "date": r["date"], "kind": r["kind"], "who_or_what": r["description"],
                       "hours": None, "source_total": amount, "amount": None if why else amount,
