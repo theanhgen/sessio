@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- `tools/rnd-claim`: a separate Python tool that turns sessions and git history into evidence for an R&D tax
+  claim, for a tax adviser to review. Not part of the npm package or the binary.
+
 ## 1.9.2 - 2026-12-04
 
 ### Fixed

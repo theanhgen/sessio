@@ -22,6 +22,7 @@ cargo run -- ls --json    # any command
 | `test/` | Node tests for the launcher and the legacy helpers. |
 | `legacy/` | The original JavaScript implementation, frozen. `scripts/oracle.sh` diffs the Rust build's `--dump-json` against it. Not shipped, not maintained. |
 | `skills/sessio/` | The agent skill shipped in the npm package. |
+| `tools/rnd-claim/` | A separate Python tool: evidence for an R&D tax claim from `digest --json` and git. Has its own README and tests. |
 | `docs/` | The site (`index.html`, served by GitHub Pages), `DESIGN.md`, `brand/`, `fonts/`. `docs/demo/` is built, never committed. |
 | `scripts/` | `smoke-tui.py` (pty smoke test), `build-demo.sh`, `check-demo.sh`, `install-demo-tools.sh` and `site-check.cjs` (the site's demo), `stage-npm-packages.sh` (release), `oracle.sh` (legacy diff), `brand.swift` (draws the icon and logo), `backup-sessions.sh` and its LaunchAgent (optional, for users). |
 | `.github/workflows/` | `ci.yml` (every PR and push to main), `pages.yml` (deploys the site from main), `tag-release.yml` (tags a version bump on main and starts the release), `release.yml` (publishes to npm, GitHub Releases, the Homebrew tap and, with a token, crates.io). |
