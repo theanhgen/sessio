@@ -7,7 +7,7 @@ Forschungszulage time record), then attacks the file the way a tax inspector mig
 whether anything is eligible.** Nobody has yet read a full ruling or the current statute for this tool: its
 checks rest on search summaries, and every one says `UNVERIFIED` until that changes.
 
-It is a separate tool. It reads `sessions digest --json` and `git log`, needs Python 3.9 or newer and nothing
+It is a separate tool. It reads `sessions digest --json` and `git log`, needs Python 3.11 or newer and nothing
 else, and sends nothing anywhere. Only `collect.py` uses the network.
 
 ## Use
