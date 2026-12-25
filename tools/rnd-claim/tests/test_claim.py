@@ -294,23 +294,37 @@ class Firm(unittest.TestCase):
 
     def test_a_quote_needs_the_ruling_itself(self):
         a = {"kind": "ruling", "label": "x", "case": "1 Afs 1/2020", "read": "summary_only", "says": "", "via": [],
-             "quote": "slova  soudu"}
+             "quotes": ["slova  soudu"]}
         path, corpus = self.dir + "/rulings.json", self.dir + "/corpus"
 
         def load(**over):
             self.file("rulings.json", json.dumps({"authorities": {"k": {**a, **over}}}))
             return inspector.Authorities(path, corpus)
-        for over in ({}, {"read": "read_full"}):
-            with self.assertRaises(CaseError):
-                load(**over)
+        with self.assertRaises(CaseError):
+            load()
+        # The texts aren't published: without them the quote stands, marked as not rechecked here.
+        self.assertFalse(load(read="read_full").cite("k")["rechecked"])
         os.makedirs(corpus + "/rulings")
         with open(corpus + "/rulings/a.json", "w") as f:
             json.dump({"case": "1 Afs 1/2020"}, f)
         with open(corpus + "/rulings/a.txt", "w") as f:
             f.write("Toto jsou slova\nsoudu.")
-        load(read="read_full")
+        self.assertTrue(load(read="read_full").cite("k")["rechecked"])
         with self.assertRaises(CaseError):
-            load(read="read_full", quote="jiná slova")
+            load(read="read_full", quotes=["slova soudu", "jiná slova"])
+
+    def test_a_statute_quote_must_stand_in_its_own_section(self):
+        os.makedirs(self.dir + "/corpus/statute")
+        self.file("corpus/statute/586-1992-s34.txt", "# x\n\n§ 34b\n\nprvní slova\n\n§ 34c\n\ndruhá slova")
+
+        def load(section):
+            self.file("rulings.json", json.dumps({"authorities": {"k": {
+                "kind": "statute", "label": "x", "section": section, "read": "read_full", "says": "", "via": [],
+                "quotes": ["druhá slova"]}}}))
+            return inspector.Authorities(self.dir + "/rulings.json", self.dir + "/corpus")
+        load("34c")
+        with self.assertRaises(CaseError):
+            load("34b")
 
     def test_a_firms_own_document(self):
         self.file("d.md", "Doba řešení projektu 2026.\nCílem projektu je zlepšit výkon a kvalitu moderního softwaru.\n"

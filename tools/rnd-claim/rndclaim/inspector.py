@@ -30,28 +30,39 @@ class Authorities:
         for key, a in self.all.items():
             if a["read"] not in ("summary_only", "read_full", "not_applicable"):
                 raise CaseError(f"rulings.json: {key} has an unknown `read` value")
-            if "quote" in a and not self._quoted(a):
-                raise CaseError(f"rulings.json: {key} carries a quote that isn't word for word in a ruling in "
-                                "corpus/rulings, or isn't marked read_full")
+            if "quotes" in a and a["read"] != "read_full":
+                raise CaseError(f"rulings.json: {key} carries a quote but isn't marked read_full")
+            text = self._source(a) if "quotes" in a else None
+            a["rechecked"] = text is not None
+            for q in a.get("quotes", []) if text is not None else []:
+                if " ".join(q.split()) not in text:
+                    raise CaseError(f"rulings.json: {key} carries a quote that isn't word for word in its source: {q[:60]}")
 
-    def _quoted(self, a):
+    def _source(self, a):
+        """The text a quote must stand in, or None on a machine without the collected texts,
+        which aren't published. Whoever changes rulings.json needs them; the tests say so."""
+        if a["kind"] == "statute":
+            path = os.path.join(self.corpus, "statute", "586-1992-s34.txt")
+            if not os.path.exists(path):
+                return None
+            with open(path, encoding="utf-8") as f:
+                part = re.search(rf"^§ {re.escape(a['section'])}\n.*?(?=^§ |\Z)", f.read(), re.M | re.S)
+            return " ".join(part.group(0).split()) if part else ""
         folder = os.path.join(self.corpus, "rulings")
-        if a["read"] != "read_full" or not os.path.isdir(folder):
-            return False
-        for n in os.listdir(folder):
+        for n in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
             if n.endswith(".json"):
                 with open(os.path.join(folder, n), encoding="utf-8") as f:
                     if json.load(f).get("case") != a.get("case"):
                         continue
                 with open(os.path.join(folder, n[:-5] + ".txt"), encoding="utf-8") as f:
-                    return " ".join(a["quote"].split()) in " ".join(f.read().split())
-        return False
+                    return " ".join(f.read().split())
+        return None
 
     def cite(self, key):
         a = self.all[key]
         out = {"id": key, "label": a["label"], "read": a["read"], "decided_on": a.get("decided_on"),
                "outcome": a.get("outcome"), "says": a["says"], "via": a["via"]}
-        out.update({k: a[k] for k in ("caution", "quote") if k in a})
+        out.update({k: a[k] for k in ("caution", "quotes", "rechecked") if k in a})
         if a["read"] == "summary_only":
             out["warning"] = UNVERIFIED
         return out
@@ -348,7 +359,7 @@ def report(found, title, today, hours=()):
         out.append("## What the checks rest on")
         out += ["- **" + c["label"] + "**" + (f", {c['decided_on']}" if c["decided_on"] else "")
                 + (f", {c['outcome']}" if c["outcome"] else "") + f". {c['says']}"
-                + (f" “{c['quote']}”" if "quote" in c else "") + (f" Caution: {c['caution']}" if "caution" in c else "")
+                + "".join(f" “{q}”" for q in c.get("quotes", [])) + (f" Caution: {c['caution']}" if "caution" in c else "")
                 + (f" **{c['warning']}.**" if "warning" in c else "") + " " + " ".join(f"<{u}>" for u in c["via"])
                 for c in used.values()]
     no = [r for r in hours if r["h"] and not r["counted"]]

@@ -1,5 +1,7 @@
 # the newest quarter of rulings: whoever builds the inspector must not see it
 /corpus-holdout/
-# downloads the texts were made from
+# collected texts stay out of a public repository; short quotes live in rulings.json
 /corpus/raw/
+/corpus/rulings/
+/corpus/statute/
 __pycache__/

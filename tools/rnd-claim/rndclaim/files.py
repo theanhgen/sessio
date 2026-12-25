@@ -22,6 +22,7 @@ def blank_project():
         "repos": [], "session_refs": [], "session_projects": [], "session_cwds": [],
         "notification": {"filed_on": None, "proof": None},
         "start": None, "end": None,
+        "activity_cs": None, "activity_en": None,
         "goals": [],
         "uncertainty_cs": None, "uncertainty_en": None,
         "novelty_cs": None, "novelty_en": None,
@@ -29,7 +30,8 @@ def blank_project():
         "expected_costs": {}, "expected_total": None,
         "experts": [],
         "ordered_by_customer": None, "public_funding": None,
-        "approval": {"approved_on": None, "approved_by": None, "fingerprint": None},
+        "approval": {"approved_on": None, "approved_by": None, "authority": None, "fingerprint": None},
+        "changes": [],
         "germany": {"bsfz_id": None, "short_name": None},
     }
 

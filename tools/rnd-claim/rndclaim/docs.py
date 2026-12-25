@@ -26,12 +26,15 @@ def czech(case, p, entries, hours, today):
     out.append(f"# Projektová dokumentace projektu výzkumu a vývoje: NÁVRH\n*R&D project documentation: DRAFT*\n\n"
                f"> **{NOTICE['cs']}**\n> *{NOTICE['en']}*\n\n"
                f"Vygenerováno {today.isoformat()} z podkladů `case.json` a `evidence.jsonl`. Místa označené "
-               f"{GAP_CS} nástroj nevyplňuje, protože je z podkladů nezná. Písmena § 34c pocházejí z výsledků "
-               "vyhledávání, nikoli z ověřeného znění zákona.\n"
+               f"{GAP_CS} nástroj nevyplňuje, protože je z podkladů nezná. Písmena odpovídají § 34c odst. 1 "
+               "zákona č. 586/1992 Sb. ve znění zobrazeném na zakonyprolidi.cz 25. 12. 2026.\n"
                f"*Generated from the case file and the ledger. The tool leaves {GAP_EN} wherever it doesn't know. "
-               "The lettering of section 34c comes from search results, not from the statute text: check it.*")
+               "The letters follow section 34c(1) as shown on zakonyprolidi.cz on 25 December 2026; an earlier tax "
+               "period may fall under an earlier wording.*")
     part("", "Název projektu", "Project name", f"- {v(p['name_cs'])}", f"- *{v(p['name_en'], GAP_EN)}*",
          "", "Musí se shodovat s názvem v oznámení podle § 34ba. *Must match the name in the notification.*")
+    part("", "Činnost ve výzkumu a vývoji", "The R&D activity, defined under the R&D Support Act (130/2002), s. 34c(1)",
+         f"- {v(p['activity_cs'])}", f"- *{v(p['activity_en'], GAP_EN)}*")
     part("a", "Poplatník", "Taxpayer", f"- Název / *name*: {v(c['name'])}", f"- Sídlo / *seat*: {v(c['seat'])}",
          f"- DIČ / *tax ID*: {v(c['tax_id'])}")
     part("", "Oznámení správci daně", "Notification to the tax office (s. 34ba)",
@@ -75,7 +78,12 @@ def czech(case, p, entries, hours, today):
     part("g", "Den schválení", "Approval date", f"- {v(a['approved_on'])}",
          f"- Lhůta pro podání přiznání / *tax return deadline*: {v(case.data['tax_period']['return_deadline'])}")
     part("h", "Schvalující osoba", "Approved by", f"- Jméno / *name*: {v(a['approved_by'])}",
+         f"- Oprávnění jednat za poplatníka / *authority to act for the taxpayer* (§ 34c odst. 3): {v(a['authority'])}",
          "- Podpis / *signature*: ______________________")
+
+    changes = [f"- {v(x.get('on'))}: {v(x.get('what_cs') or x.get('what_en'))}" for x in p["changes"]]
+    part("", "Změny po schválení", "Changes after approval; the name and the goals can't change (s. 34c(4))",
+         *(changes or ["- žádné nezapsány / *none recorded*"]))
 
     prompts, commits = ([e for e in mine if e["kind"] == t] for t in ("prompt", "commit"))
     part("", "Příloha: co podklady skutečně ukazují", "Annex: what the evidence actually shows")
