@@ -1,0 +1,6 @@
+{
+ "about": "Rulings decided on or after holdout_from are withheld from whoever builds the inspector. Fixed at the first split; later runs keep it.",
+ "dated_rulings_at_split": 29,
+ "holdout_from": "2025-08-28",
+ "share_percent": 25
+}

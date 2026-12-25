@@ -1,0 +1,16 @@
+{
+ "by_status": {
+  "duplicate": 5,
+  "irrelevant": 2,
+  "other court": 23,
+  "read": 29
+ },
+ "coverage": "Seeds come from web search hits, not from a full court search, so rulings are missing. Only disputes reach a court: nothing here says how likely an audit is.",
+ "left_to_fetch": 0,
+ "listed": 59,
+ "notice": "Evidence for a qualified tax adviser to review. Not tax advice and not a decision on eligibility.",
+ "open": 21,
+ "split_done": true,
+ "statute": "already here",
+ "withheld": 8
+}

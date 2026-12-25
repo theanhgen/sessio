@@ -129,12 +129,13 @@ def outcome(text):
     """(what the court did, who complained, whether that favours the taxpayer at this stage)."""
     flat = re.sub(r"\s+", " ", text)
     m = re.search(r"t\s*a\s*k\s*t\s*o\s*:(.*?)O\s*d\s*ů\s*v\s*o\s*d\s*n\s*ě\s*n\s*í", flat, re.I)
-    said = m.group(1) if m else ""
-    if re.search(r"zrušuj\w+", said):
+    # The court letter-spaces its verdict ("s e z a m í t á"), so look at it without any spaces.
+    said = re.sub(r"\s+", "", m.group(1)) if m else ""
+    if re.search(r"zrušuj[ei]|seruší", said):
         did = "quashed"
-    elif re.search(r"stížnost\w*\b[^.]{0,120}?\bzamít\w+", said):
+    elif re.search(r"stížnost[^.]{0,120}?zamít", said):
         did = "complaint dismissed"
-    elif re.search(r"stížnost\w*\b[^.]{0,120}?\bodmít\w+", said):
+    elif re.search(r"stížnost[^.]{0,120}?odmít", said):
         did = "complaint rejected unheard"
     else:
         did = None

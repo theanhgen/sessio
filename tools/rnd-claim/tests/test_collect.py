@@ -205,6 +205,10 @@ class Reading(unittest.TestCase):
             ("Rozsudek Krajského soudu se zrušuje a věc se mu vrací k dalšímu řízení.", "žalobkyně",
              ("quashed", "taxpayer", True)),
             ("Rozsudek Krajského soudu se zrušuje.", "žalovaného", ("quashed", "tax authority", False)),
+            ("Kasační stížnost s e z a m í t á .", "žalobkyně", ("complaint dismissed", "taxpayer", False)),
+            ("Rozsudek Krajského soudu v Brně s e z r u š u j e .", "žalobkyně", ("quashed", "taxpayer", True)),
+            ("Rozsudek Městského soudu, č. j. 9 Af 1/2022 - 72, s e r u š í a věc s e v r a c í .", "žalovaného",
+             ("quashed", "tax authority", False)),
             ("Kasační stížnost se odmítá.", "žalovaného", ("complaint rejected unheard", "tax authority", True)),
         ):
             self.assertEqual(ruling.outcome(made_up(1, 2020, 1, verdict, who)), want)
