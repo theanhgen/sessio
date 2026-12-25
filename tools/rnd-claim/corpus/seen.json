@@ -1,5 +1,5 @@
 {
- "about": "Rulings whose outcome or reasons the builder saw, at least partly, in search summaries on 2026-12-25. If any lands in the withheld quarter, a grader should leave it out or report it apart: it isn't unseen.",
+ "about": "Rulings whose outcome or reasons the builder saw, at least partly, in search summaries on 2026-12-25. If any lands in the withheld quarter, a grader should leave it out or report it apart: it isn't unseen. The builder saw the scores of those under seen_after_scoring after the checks were frozen: they can't serve as an unseen test again.",
  "cases": [
   "1 Afs 122/2025",
   "1 Afs 21/2024",
@@ -29,5 +29,9 @@
   "8 Afs 169/2020",
   "9 Afs 144/2016",
   "9 Afs 63/2024"
+ ],
+ "seen_after_scoring": [
+  "4 Afs 189/2024",
+  "7 Afs 8/2025"
  ]
 }

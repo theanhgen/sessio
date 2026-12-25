@@ -75,6 +75,29 @@ Every download lands in `corpus-holdout/` first and only leaves it once its date
 split. A document without a readable date stays there. `corpus/seen.json` lists the rulings whose summaries the
 builder had already seen; they aren't a fair test if they end up withheld.
 
+## Score on withheld rulings
+
+The checks were frozen at `d1a1569`. A separate reader then took the 8 newest rulings (from 2025-08-28), wrote down the
+court's reasons first and only then compared them with the checks. The checks haven't been changed since.
+
+| Decisive reasons against the firm | Unseen (2 rulings) | Summary seen before (6 rulings) |
+|---|---|---|
+| Inspector: named / partly / missed | 2 / 2 / 1 of 5 | 6 / 3 / 1 of 10 |
+| Three generic lines ("vague goals", "costs not provable", "formal defect") | 0 / 3 / 2 | 2 / 1 / 7 |
+| "The tax office always wins": right outcome | 2 of 2 | 5 of 6 |
+
+**Two unseen rulings are far too few for a rate.** The inspector predicts no outcomes, so it doesn't beat the last row;
+that row names no reasons. Four of the six seen hits come from one check on two near-identical cases. "Named" also
+assumes the case file was filled in honestly: `inspect-document` missed the wording quoted in both rulings it was tried on.
+
+Known misses, left as they are:
+
+- **Wages at a person's own yearly average.** 4 Afs 189/2024 refused them, though 3 Afs 301/2023 had said they could do.
+  No check catches it. Use each month's actual cost.
+- `hours.none` asks for daily rows. Three times a court accepted less, such as monthly hours per person and project.
+- Work begun early that shows only in papers outside git, or a goal already met at the start.
+- No record of how the development went, or "it's unique, so it's research".
+
 ## Limits
 
 - A prompt or a commit shows a moment, not work done. No authority was found that has accepted agent logs.
